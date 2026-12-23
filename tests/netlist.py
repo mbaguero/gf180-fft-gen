@@ -7,6 +7,7 @@ from the cell functions in the library's timing file.
 """
 
 import random
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -78,13 +79,28 @@ def run_stream(sources, toplevel, config, build_dir, seed=1):
     return abs(len(got) - len(want)) + sum(g != w for g, w in zip(got, want))
 
 
+# Yosys can't translate the latch inside a clock gate, so it is written out here.
+# The enable passes while the clock is low and holds while it is high.
+CLOCK_GATE = """
+module {name} (input wire TE, input wire E, input wire CLK, output wire Q);
+    reg enable;
+    always_latch if (!CLK) enable = E | TE;
+    assign Q = CLK & enable;
+endmodule
+"""
+
+
 def cell_models(liberty, build_dir):
     """Write Verilog models of a cell library from its timing file."""
     build_dir = Path(build_dir)
     build_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy(liberty, build_dir / "cells.lib")
     subprocess.run(
-        ["yowasp-yosys", "-q", "-p", "read_liberty -ignore_miss_func cells.lib; write_verilog -noattr cells.v"],
+        ["yowasp-yosys", "-q", "-p", "read_liberty -ignore_miss_func cells.lib; "
+         "delete *__icgtp_*; write_verilog -noattr cells.v"],
         cwd=build_dir, check=True,
     )
+    gates = re.findall(r'cell ?\("?(\w+__icgtp_\d+)"?\)', Path(liberty).read_text())
+    with open(build_dir / "cells.v", "a") as models:
+        models.writelines(CLOCK_GATE.format(name=name) for name in gates)
     return build_dir / "cells.v"
