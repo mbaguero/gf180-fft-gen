@@ -55,6 +55,13 @@ python3 -m librelane --dockerized --pdk gf180mcuD --run-tag local layout/multipl
 python3 scripts/check_layout.py layout/multiplier/runs/local/final/metrics.json
 ```
 
+A generated FFT comes with its own `config.yaml`, so it builds the same way:
+
+```
+python3 -m gf180fft --points 64 --output build/fft64
+python3 -m librelane --dockerized --pdk gf180mcuD --run-tag local build/fft64/config.yaml
+```
+
 ## How changes merge
 
 Every pull request runs lint, simulation, layout and a simulation of the finished netlist. Changes to the checks themselves also need the owner's approval.

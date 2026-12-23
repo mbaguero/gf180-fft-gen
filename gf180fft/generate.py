@@ -187,6 +187,10 @@ RUN_POST_GRT_RESIZER_TIMING: true
 # Delay cells must not be used as ordinary buffers.
 EXTRA_EXCLUDED_CELLS:
 - gf180mcu_fd_sc_mcu7t5v0__dly*
+
+# Keep the clock tree's nets under the 0.2 pF limit in the process files.
+CTS_MAX_CAP: 0.15
+CTS_DISTANCE_BETWEEN_BUFFERS: 100
 """
 
 
