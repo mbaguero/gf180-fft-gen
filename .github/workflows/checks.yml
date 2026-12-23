@@ -45,9 +45,15 @@ jobs:
       - name: Build the layout
         run: |
           start=$SECONDS
-          python3 -m librelane --docker-no-tty --dockerized --pdk-root "$PDK_ROOT" \
-            --condensed --run-tag ci layout/multiplier/config.yaml
+          python3 -m librelane --docker-no-tty --dockerized --pdk-root "$PDK_ROOT" --pdk gf180mcuD \
+            --run-tag ci layout/multiplier/config.yaml
           echo "Layout run time: $((SECONDS - start)) seconds on $(nproc) cores" >> "$GITHUB_STEP_SUMMARY"
+      - name: Show timing
+        if: always()
+        run: |
+          cat "$RUN"/*-openroad-stapostpnr/summary.rpt
+          head -120 "$RUN"/*-openroad-stapostpnr/max_ss_125C_4v50/max.rpt
+          head -60 "$RUN"/*-openroad-stapostpnr/max_ss_125C_4v50/checks.rpt
       - name: Check the layout
         run: |
           set -o pipefail

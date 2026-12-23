@@ -18,3 +18,14 @@ PL_TARGET_DENSITY_PCT: 55
 
 # LibreLane checks setup only at the typical corner by default. Check them all.
 TIMING_VIOLATION_CORNERS: ["*"]
+
+# The slow corner limits this block, so synthesize for it and repair timing,
+# slew and capacitance again once the global routes are known.
+SYNTH_CORNER: nom_ss_125C_4v50
+RUN_POST_GRT_DESIGN_REPAIR: true
+RUN_POST_GRT_RESIZER_TIMING: true
+
+# The slew and capacitance repair step otherwise picks these delay cells as
+# buffers, which adds more than 2 ns each on critical paths.
+EXTRA_EXCLUDED_CELLS:
+- gf180mcu_fd_sc_mcu7t5v0__dly*
