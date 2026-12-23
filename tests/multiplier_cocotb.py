@@ -9,7 +9,7 @@ from cocotb.triggers import FallingEdge
 
 A_WIDTH = 16
 B_WIDTH = 16
-LATENCY = 2
+LATENCY = 3
 CLOCK_NS = 25
 SEED = int(os.environ.get("TEST_SEED", "1"))
 
