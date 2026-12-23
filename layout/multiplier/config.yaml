@@ -1,0 +1,20 @@
+# 16x16 multiplier hardened as a macro with GlobalFoundries 7-track cells at 5 V.
+meta:
+  version: 3
+  flow: Classic
+  substituting_steps:
+    +KLayout.DRC: KLayout.Antenna
+    +Checker.KLayoutDRC: Checker.KLayoutAntenna
+
+DESIGN_NAME: gf180fft_mul
+VERILOG_FILES:
+- dir::../../rtl/gf180fft_mul.v
+
+CLOCK_PORT: clk
+CLOCK_PERIOD: 25 # 40 MHz
+
+FP_CORE_UTIL: 45
+PL_TARGET_DENSITY_PCT: 55
+
+# LibreLane checks setup only at the typical corner by default. Check them all.
+TIMING_VIOLATION_CORNERS: ["*"]
