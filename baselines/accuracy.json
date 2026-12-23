@@ -1,0 +1,11 @@
+[
+  {"config": {"points": 16, "width": 16, "twiddle_width": 16, "inverse": false}, "snr_db": 76.0},
+  {"config": {"points": 32, "width": 16, "twiddle_width": 16, "inverse": false}, "snr_db": 73.0},
+  {"config": {"points": 64, "width": 16, "twiddle_width": 16, "inverse": false}, "snr_db": 70.0},
+  {"config": {"points": 128, "width": 16, "twiddle_width": 16, "inverse": false}, "snr_db": 67.0},
+  {"config": {"points": 256, "width": 16, "twiddle_width": 16, "inverse": false}, "snr_db": 64.0},
+  {"config": {"points": 512, "width": 16, "twiddle_width": 16, "inverse": false}, "snr_db": 61.0},
+  {"config": {"points": 1024, "width": 16, "twiddle_width": 16, "inverse": false}, "snr_db": 58.0},
+  {"config": {"points": 64, "width": 16, "twiddle_width": 16, "inverse": true}, "snr_db": 70.0},
+  {"config": {"points": 64, "width": 12, "twiddle_width": 14, "inverse": false}, "snr_db": 46.0}
+]

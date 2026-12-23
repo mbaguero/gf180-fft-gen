@@ -2,7 +2,37 @@
 
 A generator for streaming FFTs on GlobalFoundries' open 180 nm process, GF180MCU.
 
-The generator does not exist yet. The repository currently holds one building block, a signed 16×16 multiplier, which proves the path from Verilog to a checked layout. It targets 40 MHz with the foundry's 7-track cells at 5 V.
+It writes synthesizable Verilog for forward and inverse transforms from 16 to 1024 points, taking one complex sample per clock. Generated designs match a bit-exact reference model in simulation. Only the 16×16 multiplier has been through layout so far, and nothing has been fabricated.
+
+## Generate an FFT
+
+You need Python 3. The generator has no other dependencies.
+
+```
+python3 -m gf180fft --points 64 --width 16 --output build/fft64
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--points` | 64 | Power of two from 16 to 1024 |
+| `--width` | 16 | Bits in each real and imaginary part, 8 to 24 |
+| `--twiddle-width` | 16 | Bits in each twiddle factor, 8 to 24 |
+| `--inverse` | off | Generate the inverse transform |
+| `--clock-mhz` | 40 | Clock target for layout |
+| `--output` | required | New or empty folder to write to |
+
+The folder holds the Verilog, LibreLane settings for the foundry's 7-track cells at 5 V, and `summary.json` with the latency and scaling.
+
+## Use the generated module
+
+- Drive `i_re` and `i_im` with two's complement samples while `i_valid` is high. Gaps are allowed anywhere.
+- The first sample after reset starts a frame. Every following group of N valid samples is one frame.
+- `o_first` marks the first result of each frame. Results come out in bit-reversed order.
+- Results are the DFT divided by N. For the inverse transform, that is the usual inverse DFT.
+- The last results of a frame leave only as the next frame arrives. Send N zeros to flush the final frame.
+- Results saturate instead of wrapping. Saturation can occur when an input's magnitude exceeds full scale, which needs both of its parts to be large.
+
+A 64-point, 16-bit transform has a signal-to-noise ratio of about 71 dB for random input at 70% of full scale. [baselines/accuracy.json](baselines/accuracy.json) lists the floor each tested configuration must meet.
 
 ## Run the tests
 
@@ -10,15 +40,14 @@ You need Icarus Verilog, Verilator and Python 3.
 
 ```
 pip install -r requirements.txt
-verilator --lint-only -Wall rtl/*.v
-python3 -m pytest tests
+python3 -m pytest -n auto
 ```
 
-The tests also run on deliberately broken copies of the multiplier and confirm that each bug is caught.
+The tests compare generated FFTs with the reference model bit for bit, and compare the model with NumPy. They also run on deliberately broken copies of the design and confirm that each bug is caught.
 
-## Build the layout
+## Build a layout
 
-You need Docker. LibreLane downloads the process files on the first run.
+You need Docker. LibreLane downloads the process files on the first run. This builds the multiplier:
 
 ```
 pip install librelane==3.1.0
