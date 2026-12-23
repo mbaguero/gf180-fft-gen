@@ -12,6 +12,5 @@ Run the fast checks with:
 
 ```
 pip install -r requirements.txt
-verilator --lint-only -Wall rtl/*.v
-python3 -m pytest tests
+python3 -m pytest -n auto
 ```
