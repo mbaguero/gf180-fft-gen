@@ -53,6 +53,7 @@ jobs:
         run: |
           cat "$RUN"/*-openroad-stapostpnr/summary.rpt
           head -120 "$RUN"/*-openroad-stapostpnr/max_ss_125C_4v50/max.rpt
+          head -60 "$RUN"/*-openroad-stapostpnr/max_ss_125C_4v50/checks.rpt
       - name: Check the layout
         run: |
           set -o pipefail

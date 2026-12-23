@@ -24,3 +24,8 @@ TIMING_VIOLATION_CORNERS: ["*"]
 SYNTH_CORNER: nom_ss_125C_4v50
 RUN_POST_GRT_DESIGN_REPAIR: true
 RUN_POST_GRT_RESIZER_TIMING: true
+
+# The slew and capacitance repair step otherwise picks these delay cells as
+# buffers, which adds more than 2 ns each on critical paths.
+EXTRA_EXCLUDED_CELLS:
+- gf180mcu_fd_sc_mcu7t5v0__dly*
