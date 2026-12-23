@@ -1,0 +1,63 @@
+name: Path guard
+
+# pull_request_target runs this file and the script from main, not from the
+# pull request. Never check out or run the pull request's code here.
+on:
+  pull_request_target:
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+
+concurrency:
+  group: path-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  classify:
+    name: Look for protected files
+    runs-on: ubuntu-24.04
+    outputs:
+      needs_approval: ${{ steps.guard.outputs.needs_approval }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$REPO/pulls/$NUMBER/files?per_page=100" | jq -s add > "$RUNNER_TEMP/files.json"
+          result=$(python3 scripts/path_guard.py < "$RUNNER_TEMP/files.json")
+          echo "needs_approval=$result" >> "$GITHUB_OUTPUT"
+          if [ "$result" = true ]; then
+            # Without a required reviewer the approval job would pass by itself.
+            gh api "repos/$REPO/environments/owner-approval" \
+              --jq '.protection_rules[] | select(.type == "required_reviewers") | .reviewers[0].reviewer.login' | grep . \
+              || { echo "::error::The owner-approval environment has no required reviewer."; exit 1; }
+          fi
+
+  approve:
+    name: Owner approval
+    needs: classify
+    if: needs.classify.outputs.needs_approval == 'true'
+    runs-on: ubuntu-24.04
+    environment: owner-approval
+    steps:
+      - run: echo "Approved by the owner."
+
+  guard:
+    name: Path guard
+    needs: [classify, approve]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          CLASSIFY: ${{ needs.classify.result }}
+          NEEDS_APPROVAL: ${{ needs.classify.outputs.needs_approval }}
+          APPROVE: ${{ needs.approve.result }}
+        run: |
+          [ "$CLASSIFY" = success ] || exit 1
+          [ "$NEEDS_APPROVAL" = false ] || [ "$APPROVE" = success ]
