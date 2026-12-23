@@ -3,7 +3,7 @@
 // `o_index` selects the factor for the sample on the inputs. The table lives
 // outside this module and must answer in the same clock. Factors have two
 // integer bits, so 1.0 is exact. Products are rounded half to even and
-// saturated. Latency is five clocks.
+// saturated. Latency is six clocks.
 //
 // Input and output use ready/valid handshakes, and so do the steps inside. A
 // step waits only when it holds a result that the next one can't take yet.

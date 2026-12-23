@@ -9,7 +9,7 @@ from model.fft import Config, twiddle_table
 LIBRARY = Path(__file__).resolve().parent.parent / "rtl"
 MODULES = ("gf180fft_mul", "gf180fft_delay", "gf180fft_butterfly", "gf180fft_rotator", "gf180fft_slice")
 BUTTERFLY_LATENCY = 2
-ROTATOR_LATENCY = 5
+ROTATOR_LATENCY = 6
 
 
 def module_name(config):
