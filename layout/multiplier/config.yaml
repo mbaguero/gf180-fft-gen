@@ -29,3 +29,8 @@ RUN_POST_GRT_RESIZER_TIMING: true
 # buffers, which adds more than 2 ns each on critical paths.
 EXTRA_EXCLUDED_CELLS:
 - gf180mcu_fd_sc_mcu7t5v0__dly*
+
+# The process files cap every net at 0.2 pF, which the clock root's wires
+# exceed on their own. Build the clock tree from shorter, buffered segments.
+CTS_MAX_CAP: 0.15
+CTS_DISTANCE_BETWEEN_BUFFERS: 100
