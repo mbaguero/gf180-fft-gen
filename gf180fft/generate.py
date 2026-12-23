@@ -208,12 +208,14 @@ CTS_CLK_BUFFERS:
 CTS_SINK_BUFFER_MAX_CAP_DERATE_PCT: 40
 CTS_SINK_CLUSTERING_SIZE: 10
 CTS_SINK_CLUSTERING_MAX_DIAMETER: 260
+# Split the long wire from the clock pin to the root buffer.
+CTS_CLK_MAX_WIRE_LENGTH: 650
 
 # Repair slew and capacitance to well inside their limits. The extracted wires
 # of the slowest corner turn out worse than the estimates used for the repair.
 DESIGN_REPAIR_MAX_SLEW_PCT: 30
 DESIGN_REPAIR_MAX_CAP_PCT: 30
-GRT_DESIGN_REPAIR_MAX_SLEW_PCT: 40
+GRT_DESIGN_REPAIR_MAX_SLEW_PCT: 35
 GRT_DESIGN_REPAIR_MAX_CAP_PCT: 30
 
 # Timing repair sees typical wires, and the slowest extracted wires cost up to
