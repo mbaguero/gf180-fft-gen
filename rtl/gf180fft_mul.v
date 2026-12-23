@@ -1,9 +1,9 @@
 // Pipelined signed multiplier.
 //
-// Clock 1 registers the operands. Clock 2 multiplies i_a by the low and high
-// halves of i_b separately. Clock 3 adds the two partial products. Splitting
-// the multiplication keeps each stage well inside a 25 ns clock at the slow
-// corner. Latency is three clocks, and new operands are accepted every clock.
+// Clock 1 registers the operands. Clock 2 multiplies i_a by each quarter of
+// i_b. Clocks 3 and 4 add the four partial products in pairs. Splitting the
+// multiplication keeps each stage well inside a 25 ns clock at the slow
+// corner. Latency is four clocks, and new operands are accepted every clock.
 //
 // Both sides use ready/valid handshakes: a transfer happens on a clock edge
 // where valid and ready are both high. The whole pipeline waits while a product
@@ -32,9 +32,19 @@ module gf180fft_mul #(
     localparam LOW  = B_WIDTH / 2;
     localparam HIGH = B_WIDTH - LOW;
 
-    reg [1:0]              valid_q;
+    // Each half of i_b is split again, into quarters 0 to 3.
+    localparam Q0 = LOW / 2;
+    localparam Q1 = LOW - Q0;
+    localparam Q2 = HIGH / 2;
+    localparam Q3 = HIGH - Q2;
+
+    reg [2:0]              valid_q;
     reg [A_WIDTH-1:0]      a_q;
     reg [B_WIDTH-1:0]      b_q;
+    reg [A_WIDTH+Q0-1:0]   part0_q;
+    reg [A_WIDTH+Q1-1:0]   part1_q;
+    reg [A_WIDTH+Q2-1:0]   part2_q;
+    reg [A_WIDTH+Q3-1:0]   part3_q;
     reg [A_WIDTH+LOW-1:0]  low_q;
     reg [A_WIDTH+HIGH-1:0] high_q;
 
@@ -44,21 +54,25 @@ module gf180fft_mul #(
     // Only the valid flags are reset.
     always @(posedge clk) begin
         if (rst) begin
-            valid_q <= 2'b00;
+            valid_q <= 3'b000;
             o_valid <= 1'b0;
         end else if (step) begin
-            valid_q <= {valid_q[0], i_valid};
-            o_valid <= valid_q[1];
+            valid_q <= {valid_q[1:0], i_valid};
+            o_valid <= valid_q[2];
         end
     end
 
-    // The low half of b carries no sign, so it gets a leading zero.
+    // Only the top quarter of b carries a sign. The others get a leading zero.
     always @(posedge clk) if (step) begin
-        a_q    <= i_a;
-        b_q    <= i_b;
-        low_q  <= $signed(a_q) * $signed({1'b0, b_q[LOW-1:0]});
-        high_q <= $signed(a_q) * $signed(b_q[B_WIDTH-1:LOW]);
-        o_p    <= {high_q, {LOW{1'b0}}} + {{HIGH{low_q[A_WIDTH+LOW-1]}}, low_q};
+        a_q     <= i_a;
+        b_q     <= i_b;
+        part0_q <= $signed(a_q) * $signed({1'b0, b_q[Q0-1:0]});
+        part1_q <= $signed(a_q) * $signed({1'b0, b_q[LOW-1:Q0]});
+        part2_q <= $signed(a_q) * $signed({1'b0, b_q[LOW+Q2-1:LOW]});
+        part3_q <= $signed(a_q) * $signed(b_q[B_WIDTH-1:LOW+Q2]);
+        low_q   <= {part1_q, {Q0{1'b0}}} + {{Q1{part0_q[A_WIDTH+Q0-1]}}, part0_q};
+        high_q  <= {part3_q, {Q2{1'b0}}} + {{Q3{part2_q[A_WIDTH+Q2-1]}}, part2_q};
+        o_p     <= {high_q, {LOW{1'b0}}} + {{HIGH{low_q[A_WIDTH+LOW-1]}}, low_q};
     end
 
 endmodule
