@@ -200,13 +200,20 @@ EXTRA_EXCLUDED_CELLS:
 # Keep the clock tree's nets under the 0.2 pF limit in the process files.
 CTS_MAX_CAP: 0.15
 CTS_DISTANCE_BETWEEN_BUFFERS: 100
-CTS_SINK_CLUSTERING_SIZE: 20
+# Smaller leaf buffers load the nets above them less. OpenROAD would also make
+# their clusters smaller, so set the size and spread instead.
+CTS_CLK_BUFFERS:
+- gf180mcu_fd_sc_mcu7t5v0__clkbuf_4
+- gf180mcu_fd_sc_mcu7t5v0__clkbuf_8
+CTS_SINK_BUFFER_MAX_CAP_DERATE_PCT: 40
+CTS_SINK_CLUSTERING_SIZE: 10
+CTS_SINK_CLUSTERING_MAX_DIAMETER: 260
 
 # Repair slew and capacitance to well inside their limits. The extracted wires
 # of the slowest corner turn out worse than the estimates used for the repair.
 DESIGN_REPAIR_MAX_SLEW_PCT: 30
 DESIGN_REPAIR_MAX_CAP_PCT: 30
-GRT_DESIGN_REPAIR_MAX_SLEW_PCT: 30
+GRT_DESIGN_REPAIR_MAX_SLEW_PCT: 40
 GRT_DESIGN_REPAIR_MAX_CAP_PCT: 30
 
 # Timing repair sees typical wires, and the slowest extracted wires cost up to
