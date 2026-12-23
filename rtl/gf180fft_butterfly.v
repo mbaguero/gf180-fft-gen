@@ -9,8 +9,9 @@
 // With ROTATE set, every second block multiplies its second half by -j first,
 // which only swaps the real and imaginary parts and one add with a subtract.
 //
-// The column advances only on valid input, so gaps in the stream are harmless.
-// Output starts once the delay line holds real data.
+// Input and output use ready/valid handshakes. The column advances only when a
+// sample moves in, so gaps and stalls are harmless. Output starts once the
+// delay line holds real data.
 `default_nettype none
 
 module gf180fft_butterfly #(
@@ -21,17 +22,20 @@ module gf180fft_butterfly #(
     input  wire             clk,
     input  wire             rst,
     input  wire             i_valid,
+    output wire             i_ready,
     input  wire [WIDTH-1:0] i_re,
     input  wire [WIDTH-1:0] i_im,
-    output reg              o_valid,
-    output reg  [WIDTH-1:0] o_re,
-    output reg  [WIDTH-1:0] o_im
+    output wire             o_valid,
+    input  wire             o_ready,
+    output wire [WIDTH-1:0] o_re,
+    output wire [WIDTH-1:0] o_im
 );
 
     localparam COUNT_WIDTH = LOG2_DEPTH + 1 + ROTATE;
 
     reg  [COUNT_WIDTH-1:0] count;
     reg                    primed;
+    wire                   take        = i_valid & i_ready;
     wire                   second_half = count[LOG2_DEPTH];
     wire                   turn        = (ROTATE != 0) && count[COUNT_WIDTH-1];
 
@@ -59,29 +63,33 @@ module gf180fft_butterfly #(
         .DEPTH(1 << LOG2_DEPTH)
     ) u_delay (
         .clk   (clk),
-        .en    (i_valid),
+        .en    (take),
         .i_data(second_half ? {diff_re, diff_im} : {i_re, i_im}),
         .o_data({a_re, a_im})
     );
 
     always @(posedge clk) begin
         if (rst) begin
-            count   <= {COUNT_WIDTH{1'b0}};
-            primed  <= 1'b0;
-            o_valid <= 1'b0;
-        end else begin
-            o_valid <= i_valid & (primed | second_half);
-            if (i_valid) begin
-                count  <= count + {{(COUNT_WIDTH - 1){1'b0}}, 1'b1};
-                primed <= primed | second_half;
-            end
+            count  <= {COUNT_WIDTH{1'b0}};
+            primed <= 1'b0;
+        end else if (take) begin
+            count  <= count + {{(COUNT_WIDTH - 1){1'b0}}, 1'b1};
+            primed <= primed | second_half;
         end
     end
 
-    always @(posedge clk) begin
-        o_re <= second_half ? sum_re : a_re;
-        o_im <= second_half ? sum_im : a_im;
-    end
+    gf180fft_slice #(
+        .WIDTH(2 * WIDTH)
+    ) u_output (
+        .clk    (clk),
+        .rst    (rst),
+        .i_valid(i_valid & (primed | second_half)),
+        .i_ready(i_ready),
+        .i_data (second_half ? {sum_re, sum_im} : {a_re, a_im}),
+        .o_valid(o_valid),
+        .o_ready(o_ready),
+        .o_data ({o_re, o_im})
+    );
 
 endmodule
 

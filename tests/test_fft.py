@@ -9,7 +9,7 @@ from gf180fft.generate import generate, module_name
 from model.fft import Config
 from simulation import simulate
 
-TEST_COUNT = 7
+TEST_COUNT = 10
 CONFIGS = [
     Config(16),
     Config(32),
@@ -28,11 +28,20 @@ SEEDED_BUGS = [
     ("round_half_up", "gf180fft_butterfly", "x[0] & x[1] & ~(", "x[0] & ~("),
     ("butterfly_wraps", "gf180fft_butterfly", "x[1] & ~(~x[WIDTH] & (&x[WIDTH-1:1]))", "x[1]"),
     ("output_too_early", "gf180fft_butterfly", "i_valid & (primed | second_half)", "i_valid"),
-    ("ignores_gaps", "gf180fft_butterfly", ".en    (i_valid)", ".en    (1'b1)"),
+    ("ignores_gaps", "gf180fft_butterfly", ".en    (take)", ".en    (1'b1)"),
     ("rotator_truncates", "gf180fft_rotator", "x[FRACTION-1] & (x[FRACTION] | (|x[FRACTION-2:0]))", "1'b0"),
     ("rotator_wraps", "gf180fft_rotator", "x[WIDTH+2:WIDTH-1] == {4{x[WIDTH+2]}}", "1'b1"),
     ("rotator_conjugates", "gf180fft_rotator", "re_re} - {im_im", "re_re} + {im_im"),
     ("short_delay", "gf180fft_delay", "shift[WIDTH*DEPTH-1 -: WIDTH]", "shift[WIDTH-1:0]"),
+    ("ignores_receiver", "gf180fft_slice", "~o_valid | o_ready", "1'b1"),
+    ("never_stops_sender", "gf180fft_slice", "i_ready <= ~next_full", "i_ready <= 1'b1"),
+    ("half_speed", "gf180fft_slice", "i_ready <= ~next_full", "i_ready <= ~next_full & ~take"),
+    ("forgets_spare", "gf180fft_slice", "full ? spare : i_data", "i_data"),
+    ("repeats_data", "gf180fft_slice", "~step & (full | take)", "full ? ~step : take"),
+    ("rotator_never_waits", "gf180fft_rotator", "~sum_valid | clamp_ready", "1'b1"),
+    ("twiddle_ignores_stalls", "gf180fft_rotator", "if (i_valid & i_ready) o_index", "if (i_valid) o_index"),
+    ("multiplier_never_waits", "gf180fft_mul", "~o_valid | o_ready", "1'b1"),
+    ("marker_ignores_stalls", "fft64", "else if (o_valid & o_ready) count", "else if (o_valid) count"),
     ("marker_off_by_one", "fft64", "count == 6'd0", "count == 6'd1"),
     ("twiddle_off_by_one", "fft64_twiddle64", "6'd21: {o_re, o_im} = {16'd", "6'd21: {o_re, o_im} = 32'd1 ^ {16'd"),
 ]
