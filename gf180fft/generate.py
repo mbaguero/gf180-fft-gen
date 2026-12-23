@@ -8,6 +8,7 @@ from model.fft import Config, twiddle_table
 
 LIBRARY = Path(__file__).resolve().parent.parent / "rtl"
 MODULES = ("gf180fft_mul", "gf180fft_delay", "gf180fft_butterfly", "gf180fft_rotator", "gf180fft_slice")
+BUTTERFLY_LATENCY = 2
 ROTATOR_LATENCY = 5
 
 
@@ -33,7 +34,9 @@ def plan_stages(points):
 
 def latency(config):
     """Clocks from a frame's first input to its first output, with no gaps or stalls."""
-    registers = sum(1 if stage[0] == "butterfly" else ROTATOR_LATENCY for stage in plan_stages(config.points))
+    registers = sum(
+        BUTTERFLY_LATENCY if stage[0] == "butterfly" else ROTATOR_LATENCY for stage in plan_stages(config.points)
+    )
     return config.points - 1 + registers
 
 
@@ -227,7 +230,7 @@ def generate(config: Config, output, clock_mhz=40.0):
         "output_order": "bit-reversed",
         "scaling": f"1/{config.points}",
         "latency_clocks": latency(config),
-        "delay_bits": 2 * config.width * (config.points - 1),
+        "delay_bits": 2 * (config.width + 1) * (config.points - 1),
         "clock_mhz": clock_mhz,
     }
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")

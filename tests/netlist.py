@@ -36,25 +36,20 @@ def frames_to_test(config, seed):
 
 
 def stimulus(config, seed):
-    """Return (one input per clock, the outputs that must follow).
+    """Return (input lines, the outputs that must follow).
 
-    Inputs are (rst, valid, re, im). The stream restarts in the middle of a
-    frame once, and a third of the frames have gaps.
+    The stream restarts once in the middle of a frame.
     """
-    rng = random.Random(seed + 1)
+    mask = (1 << config.width) - 1
     frames = frames_to_test(config, seed)
-    reset = [(1, 0, 0, 0)] * 10
-    clocks = reset + [(0, 1, *sample) for sample in frames[-1][:-5]] + reset
-    for number, frame in enumerate([*frames, [(0, 0)] * config.points]):
-        for sample in frame:
-            while number % 3 == 0 and rng.random() < 0.4:
-                clocks.append((0, 0, 0, 0))
-            clocks.append((0, 1, *sample))
-    clocks += [(0, 0, 0, 0)] * latency(config)
-    outputs = [
-        (int(index == 0), *value) for frame in frames for index, value in enumerate(transform(frame, config))
-    ]
-    return clocks, outputs
+    zeros = [(0, 0)] * config.points
+    lines = ["reset"]
+    lines += [f"{re & mask} {im & mask}" for re, im in frames[-1][:-5]]
+    lines += ["reset"]
+    lines += [f"{re & mask} {im & mask}" for frame in [*frames, zeros] for re, im in frame]
+    outputs = [(int(index == 0), *value) for frame in frames for index, value in enumerate(transform(frame, config))]
+    # The last frame of zeros pushes the real ones out, and then its own first result.
+    return lines, [*outputs, (1, 0, 0)]
 
 
 def run_stream(sources, toplevel, config, build_dir, seed=1):
@@ -66,10 +61,12 @@ def run_stream(sources, toplevel, config, build_dir, seed=1):
          "--top-module", toplevel, "--Mdir", str(build_dir / "obj"), *map(str, sources), str(HARNESS)],
         check=True, stdout=subprocess.DEVNULL,
     )
-    clocks, want = stimulus(config, seed)
+    lines, want = stimulus(config, seed)
+    result = subprocess.run(
+        [str(build_dir / "obj" / "Vdut"), str(seed), str(2 * latency(config))],
+        input="\n".join(lines) + "\n", capture_output=True, text=True, check=True,
+    )
     mask = (1 << config.width) - 1
-    text = "".join(f"{rst} {valid} {re & mask} {im & mask}\n" for rst, valid, re, im in clocks)
-    result = subprocess.run([str(build_dir / "obj" / "Vdut")], input=text, capture_output=True, text=True, check=True)
 
     def signed(value):
         return value - (mask + 1) if value > mask >> 1 else value
@@ -78,8 +75,6 @@ def run_stream(sources, toplevel, config, build_dir, seed=1):
     for line in result.stdout.splitlines():
         first, re, im = map(int, line.split())
         got.append((first, signed(re), signed(im)))
-    # The last frame of zeros also produces its own first output.
-    want.append((1, 0, 0))
     return abs(len(got) - len(want)) + sum(g != w for g, w in zip(got, want))
 
 
