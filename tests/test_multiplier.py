@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 
 import pytest
-from cocotb_tools.runner import get_results, get_runner
+from simulation import simulate
 
 ROOT = Path(__file__).resolve().parent.parent
 RTL = ROOT / "rtl" / "gf180fft_mul.v"
@@ -25,34 +25,12 @@ SEEDED_BUGS = [
 ]
 
 
-def simulate(sources, build_dir, defines=None):
-    """Return (tests run, tests failed), read from the results file."""
-    runner = get_runner("icarus")
-    runner.build(
-        sources=sources,
-        hdl_toplevel="gf180fft_mul",
-        build_dir=build_dir,
-        defines=defines or {},
-        timescale=("1ns", "1ps"),
-        always=True,
-    )
-    results = build_dir / "results.xml"
-    try:
-        runner.test(
-            hdl_toplevel="gf180fft_mul",
-            test_module="multiplier_cocotb",
-            test_dir=ROOT / "tests",
-            build_dir=build_dir,
-            results_xml=str(results),
-        )
-    except (SystemExit, RuntimeError):
-        # The runner raises when a cocotb test fails. The counts below decide.
-        pass
-    return get_results(results)
+def run(sources, build_dir, defines=None):
+    return simulate(sources, "gf180fft_mul", "multiplier_cocotb", build_dir, defines)
 
 
 def test_verilog(tmp_path):
-    assert simulate([RTL], tmp_path) == (TEST_COUNT, 0)
+    assert run([RTL], tmp_path) == (TEST_COUNT, 0)
 
 
 @pytest.mark.parametrize("name,old,new", SEEDED_BUGS, ids=[bug[0] for bug in SEEDED_BUGS])
@@ -61,7 +39,7 @@ def test_seeded_bug_is_caught(tmp_path, name, old, new):
     assert source.count(old) == 1
     broken = tmp_path / f"{name}.v"
     broken.write_text(source.replace(old, new))
-    count, failed = simulate([broken], tmp_path / "build")
+    count, failed = run([broken], tmp_path / "build")
     assert count == TEST_COUNT
     assert failed > 0
 
@@ -71,4 +49,4 @@ def test_gate_level(tmp_path):
     library = "gf180mcu_fd_sc_mcu7t5v0"
     models = Path(os.environ["PDK_ROOT"]) / "gf180mcuD" / "libs.ref" / library / "verilog"
     sources = [models / "primitives.v", models / f"{library}.v", Path(os.environ["GL_NETLIST"]).resolve()]
-    assert simulate(sources, tmp_path, {"FUNCTIONAL": 1}) == (TEST_COUNT, 0)
+    assert run(sources, tmp_path, {"FUNCTIONAL": 1}) == (TEST_COUNT, 0)

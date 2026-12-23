@@ -3,3 +3,4 @@ __pycache__/
 .venv/
 sim_build/
 layout/*/runs/
+build/

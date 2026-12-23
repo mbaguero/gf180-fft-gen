@@ -1,0 +1,26 @@
+import argparse
+import sys
+
+from gf180fft.generate import generate
+from model.fft import Config
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="gf180fft", description="Generate a streaming FFT for GF180MCU.")
+    parser.add_argument("--points", type=int, default=64, help="power of two from 16 to 1024 (default: 64)")
+    parser.add_argument("--width", type=int, default=16, help="bits in each real and imaginary part (default: 16)")
+    parser.add_argument("--twiddle-width", type=int, default=16, help="bits in each twiddle factor (default: 16)")
+    parser.add_argument("--inverse", action="store_true", help="generate the inverse transform")
+    parser.add_argument("--clock-mhz", type=float, default=40.0, help="layout clock target (default: 40)")
+    parser.add_argument("--output", required=True, help="new or empty folder to write to")
+    args = parser.parse_args()
+    try:
+        config = Config(args.points, args.width, args.twiddle_width, args.inverse)
+        files = generate(config, args.output, args.clock_mhz)
+    except ValueError as error:
+        sys.exit(f"gf180fft: {error}")
+    print(f"Wrote {files[0].stem} to {args.output}")
+
+
+if __name__ == "__main__":
+    main()
