@@ -25,8 +25,11 @@ The folder holds the Verilog, LibreLane settings for the foundry's 7-track cells
 
 ## Use the generated module
 
-- Drive `i_re` and `i_im` with two's complement samples while `i_valid` is high. Gaps are allowed anywhere.
-- The first sample after reset starts a frame. Every following group of N valid samples is one frame.
+- Input and output use ready/valid handshakes. A sample moves on each rising clock edge where valid and ready are both high.
+- Drive `i_re` and `i_im` with two's complement samples while `i_valid` is high, and hold them until `i_ready` is high. Gaps are allowed anywhere.
+- Raise `o_ready` when you can take a result. While it is low, the result on the output stays unchanged. The input stops once the stages inside are full, so nothing is lost.
+- The stages inside use the same handshakes with each other. When neither side pauses, the FFT takes one sample per clock.
+- The first sample after reset starts a frame. Every following group of N samples is one frame.
 - `o_first` marks the first result of each frame. Results come out in bit-reversed order.
 - Results are the DFT divided by N. For the inverse transform, that is the usual inverse DFT.
 - The last results of a frame leave only as the next frame arrives. Send N zeros to flush the final frame.
@@ -43,7 +46,7 @@ pip install -r requirements.txt
 python3 -m pytest -n auto
 ```
 
-The tests compare generated FFTs with the reference model bit for bit, and compare the model with NumPy. They also run on deliberately broken copies of the design and confirm that each bug is caught.
+The tests compare generated FFTs with the reference model bit for bit, with random gaps and stalls on both sides, and compare the model with NumPy. They also run on deliberately broken copies of the design and confirm that each bug is caught.
 
 ## Build a layout
 

@@ -12,7 +12,7 @@ from simulation import simulate
 
 ROOT = Path(__file__).resolve().parent.parent
 RTL = ROOT / "rtl" / "gf180fft_mul.v"
-TEST_COUNT = 4
+TEST_COUNT = 5
 
 # Each entry is (name, text in the Verilog, replacement). Every one must be caught.
 SEEDED_BUGS = [
@@ -21,6 +21,8 @@ SEEDED_BUGS = [
     ("low_half_not_extended", "{HIGH{low_q[A_WIDTH+LOW-1]}}", "{HIGH{1'b0}}"),
     ("dropped_bit", "<= {high_q, {LOW{1'b0}}}", "<= ~1 & {high_q, {LOW{1'b0}}}"),
     ("valid_too_early", "o_valid <= valid_q[1]", "o_valid <= valid_q[0]"),
+    ("ignores_receiver", "~o_valid | o_ready", "1'b1"),
+    ("ready_ignores_stall", "assign i_ready = step", "assign i_ready = 1'b1"),
     ("valid_ignores_reset", "o_valid <= 1'b0", "o_valid <= valid_q[1]"),
 ]
 
