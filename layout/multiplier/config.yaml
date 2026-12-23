@@ -34,3 +34,10 @@ EXTRA_EXCLUDED_CELLS:
 # exceed on their own. Build the clock tree from shorter, buffered segments.
 CTS_MAX_CAP: 0.15
 CTS_DISTANCE_BETWEEN_BUFFERS: 100
+
+# Repair slew and capacitance to well inside their limits. The extracted wires
+# of the slowest corner turn out worse than the estimates used for the repair.
+DESIGN_REPAIR_MAX_SLEW_PCT: 30
+DESIGN_REPAIR_MAX_CAP_PCT: 30
+GRT_DESIGN_REPAIR_MAX_SLEW_PCT: 30
+GRT_DESIGN_REPAIR_MAX_CAP_PCT: 30
