@@ -2,6 +2,10 @@ name: Path guard
 
 # pull_request_target runs this file and the script from main, not from the
 # pull request. Never check out or run the pull request's code here.
+#
+# GitHub blocks this trigger by default in public repositories. The policy
+# "poli-1" under Settings > Actions > Policies allows it for this file only.
+# Without that policy, every run ends in a startup failure.
 on:
   pull_request_target:
 
