@@ -8,6 +8,7 @@ from model.fft import Config, twiddle_table
 
 LIBRARY = Path(__file__).resolve().parent.parent / "rtl"
 MODULES = ("gf180fft_mul", "gf180fft_delay", "gf180fft_butterfly", "gf180fft_rotator", "gf180fft_slice")
+BUTTERFLY_LATENCY = 2
 ROTATOR_LATENCY = 6
 
 
@@ -33,7 +34,9 @@ def plan_stages(points):
 
 def latency(config):
     """Clocks from a frame's first input to its first output, with no gaps or stalls."""
-    registers = sum(1 if stage[0] == "butterfly" else ROTATOR_LATENCY for stage in plan_stages(config.points))
+    registers = sum(
+        BUTTERFLY_LATENCY if stage[0] == "butterfly" else ROTATOR_LATENCY for stage in plan_stages(config.points)
+    )
     return config.points - 1 + registers
 
 
@@ -193,6 +196,32 @@ RUN_POST_GRT_RESIZER_TIMING: true
 # Delay cells must not be used as ordinary buffers.
 EXTRA_EXCLUDED_CELLS:
 - gf180mcu_fd_sc_mcu7t5v0__dly*
+
+# Keep the clock tree's nets under the 0.2 pF limit in the process files.
+CTS_MAX_CAP: 0.15
+CTS_DISTANCE_BETWEEN_BUFFERS: 100
+# Smaller leaf buffers load the nets above them less. OpenROAD would also make
+# their clusters smaller, so set the size and spread instead.
+CTS_CLK_BUFFERS:
+- gf180mcu_fd_sc_mcu7t5v0__clkbuf_4
+- gf180mcu_fd_sc_mcu7t5v0__clkbuf_8
+CTS_SINK_BUFFER_MAX_CAP_DERATE_PCT: 40
+CTS_SINK_CLUSTERING_SIZE: 10
+CTS_SINK_CLUSTERING_MAX_DIAMETER: 260
+# Split the long wire from the clock pin to the root buffer.
+CTS_CLK_MAX_WIRE_LENGTH: 650
+
+# Repair slew and capacitance to well inside their limits. The extracted wires
+# of the slowest corner turn out worse than the estimates used for the repair.
+DESIGN_REPAIR_MAX_SLEW_PCT: 30
+DESIGN_REPAIR_MAX_CAP_PCT: 30
+GRT_DESIGN_REPAIR_MAX_SLEW_PCT: 35
+GRT_DESIGN_REPAIR_MAX_CAP_PCT: 30
+
+# Timing repair sees typical wires, and the slowest extracted wires cost up to
+# 0.8 ns more. Aim for 1 ns of slack so that every corner still passes.
+PL_RESIZER_SETUP_SLACK_MARGIN: 1
+GRT_RESIZER_SETUP_SLACK_MARGIN: 1
 """
 
 
@@ -223,7 +252,7 @@ def generate(config: Config, output, clock_mhz=40.0):
         "output_order": "bit-reversed",
         "scaling": f"1/{config.points}",
         "latency_clocks": latency(config),
-        "delay_bits": 2 * config.width * (config.points - 1),
+        "delay_bits": 2 * (config.width + 1) * (config.points - 1),
         "clock_mhz": clock_mhz,
     }
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
