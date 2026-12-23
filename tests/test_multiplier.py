@@ -16,8 +16,8 @@ TEST_COUNT = 4
 
 # Each entry is (name, text in the Verilog, replacement). Every one must be caught.
 SEEDED_BUGS = [
-    ("unsigned", "a_q * b_q", "$unsigned(a_q) * $unsigned(b_q)"),
-    ("dropped_bit", "a_q * b_q", "(a_q * b_q) & ~1"),
+    ("unsigned", "$signed(a_q) * $signed(b_q)", "a_q * b_q"),
+    ("dropped_bit", "$signed(a_q) * $signed(b_q)", "($signed(a_q) * $signed(b_q)) & ~1"),
     ("valid_too_early", "o_valid <= valid_q", "o_valid <= i_valid"),
     ("valid_ignores_reset", "o_valid <= 1'b0", "o_valid <= valid_q"),
 ]

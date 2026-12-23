@@ -22,7 +22,7 @@ You need Docker. LibreLane downloads the process files on the first run.
 
 ```
 pip install librelane==3.1.0
-python3 -m librelane --dockerized --run-tag local layout/multiplier/config.yaml
+python3 -m librelane --dockerized --pdk gf180mcuD --run-tag local layout/multiplier/config.yaml
 python3 scripts/check_layout.py layout/multiplier/runs/local/final/metrics.json
 ```
 
