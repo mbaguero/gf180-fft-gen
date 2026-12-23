@@ -200,6 +200,13 @@ EXTRA_EXCLUDED_CELLS:
 # Keep the clock tree's nets under the 0.2 pF limit in the process files.
 CTS_MAX_CAP: 0.15
 CTS_DISTANCE_BETWEEN_BUFFERS: 100
+
+# Repair slew and capacitance to well inside their limits. The extracted wires
+# of the slowest corner turn out worse than the estimates used for the repair.
+DESIGN_REPAIR_MAX_SLEW_PCT: 30
+DESIGN_REPAIR_MAX_CAP_PCT: 30
+GRT_DESIGN_REPAIR_MAX_SLEW_PCT: 30
+GRT_DESIGN_REPAIR_MAX_CAP_PCT: 30
 """
 
 
