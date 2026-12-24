@@ -104,7 +104,7 @@ A generated FFT comes with its own `config.yaml`, so it builds the same way. [Th
 
 ## How changes merge
 
-Every pull request runs lint, simulation, layout and a simulation of the finished netlist. Changes to the checks themselves also need the owner's approval.
+Every pull request runs lint, simulation, layout and a simulation of the finished netlist. A layout also fails when its block or its cells are more than 5% larger than [baselines/area.json](baselines/area.json) records. If a design has a good reason to grow, record its new area there. Changes to the checks themselves, and to recorded values, also need the owner's approval.
 
 Each night, a longer run tests random sizes and widths, and lays out the FFTs in the table above that pull requests don't. To replay the random tests, use the seed they printed:
 

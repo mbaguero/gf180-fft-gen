@@ -2,10 +2,18 @@
 """Decide whether a LibreLane run is clean, from its metrics file.
 
 A metric that is missing counts as a failure, so a skipped step cannot pass.
+With --design, the layout must also be no more than 5% larger than the area
+that baselines/area.json records for that design.
 """
 
+import argparse
 import json
 import sys
+from pathlib import Path
+
+BASELINES = Path(__file__).resolve().parent.parent / "baselines" / "area.json"
+GROWTH_LIMIT_PCT = 5
+AREAS = {"Die area": "design__die__area", "Cell area": "design__instance__area__stdcell"}
 
 MUST_BE_ZERO = {
     "Setup violations": "timing__setup_vio__count",
@@ -25,8 +33,7 @@ MUST_BE_ZERO = {
 REPORTED = {
     "Worst setup slack (ns)": "timing__setup__ws",
     "Worst hold slack (ns)": "timing__hold__ws",
-    "Die area (um^2)": "design__die__area",
-    "Cell area (um^2)": "design__instance__area__stdcell",
+    **{f"{name} (um^2)": key for name, key in AREAS.items()},
     "Core utilization": "design__instance__utilization",
 }
 
@@ -45,9 +52,31 @@ def evaluate(metrics):
     return rows, failed
 
 
-def main(path):
-    with open(path) as file:
-        rows, failed = evaluate(json.load(file))
+def compare_areas(metrics, recorded):
+    """Return the same as `evaluate`, for the growth over the recorded areas."""
+    rows, failed = [], []
+    for name, key in AREAS.items():
+        label = f"{name} growth over {recorded[key]:,.0f} um^2"
+        area = metrics.get(key)
+        growth = None if area is None else 100 * (area - recorded[key]) / recorded[key]
+        passed = growth is not None and growth <= GROWTH_LIMIT_PCT
+        rows.append((label, "missing" if growth is None else f"{growth:+.1f}%", "pass" if passed else "FAIL"))
+        if not passed:
+            failed.append(label)
+    return rows, failed
+
+
+def main(path, design=None):
+    metrics = json.loads(Path(path).read_text())
+    rows, failed = evaluate(metrics)
+    if design:
+        recorded = json.loads(BASELINES.read_text()).get(design)
+        if recorded:
+            more_rows, more_failed = compare_areas(metrics, recorded)
+            rows += more_rows
+            failed += more_failed
+        else:
+            rows.append((f"Area growth of {design}", "no recorded area", ""))
     print("| Check | Value | Result |\n| --- | --- | --- |")
     for row in rows:
         print("| {} | {} | {} |".format(*row))
@@ -56,4 +85,8 @@ def main(path):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("metrics", help="metrics.json of the finished run")
+    parser.add_argument("--design", help="compare the area with the one recorded under this name")
+    arguments = parser.parse_args()
+    sys.exit(main(arguments.metrics, arguments.design))

@@ -1,3 +1,5 @@
+import json
+import re
 import sys
 from pathlib import Path
 
@@ -5,13 +7,15 @@ import pytest
 from gf180fft.generate import generate
 from model.fft import Config
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
 
 import check_layout
 import nightly
 import path_guard
 
 CLEAN = {key: 0 for key in check_layout.MUST_BE_ZERO.values()}
+AREAS = {key: 1000 for key in check_layout.AREAS.values()}
 
 
 def test_clean_layout_passes():
@@ -27,6 +31,38 @@ def test_any_violation_fails(key):
 def test_missing_metric_fails(key):
     metrics = {name: value for name, value in CLEAN.items() if name != key}
     assert len(check_layout.evaluate(metrics)[1]) == 1
+
+
+def layout_passes(tmp_path, monkeypatch, metrics, design="fft"):
+    (tmp_path / "metrics.json").write_text(json.dumps({**CLEAN, **metrics}))
+    (tmp_path / "area.json").write_text(json.dumps({"fft": AREAS}))
+    monkeypatch.setattr(check_layout, "BASELINES", tmp_path / "area.json")
+    return check_layout.main(tmp_path / "metrics.json", design) == 0
+
+
+@pytest.mark.parametrize("area", (500, 1000, 1050))
+def test_area_within_the_limit_passes(tmp_path, monkeypatch, area):
+    assert layout_passes(tmp_path, monkeypatch, {key: area for key in AREAS})
+
+
+@pytest.mark.parametrize("area", (1051, None))
+@pytest.mark.parametrize("key", AREAS)
+def test_area_that_grew_or_is_missing_fails(tmp_path, monkeypatch, key, area):
+    assert not layout_passes(tmp_path, monkeypatch, {**AREAS, key: area})
+
+
+def test_design_without_a_recorded_area_can_be_tried(tmp_path, monkeypatch):
+    assert layout_passes(tmp_path, monkeypatch, AREAS, design="new")
+    assert not layout_passes(tmp_path, monkeypatch, {**AREAS, "route__drc_errors": 1}, design="new")
+
+
+def test_every_design_in_the_workflows_has_a_recorded_area():
+    """Otherwise its growth would go unnoticed."""
+    workflows = (ROOT / ".github" / "workflows" / f"{name}.yml" for name in ("checks", "nightly"))
+    designs = {name for file in workflows for name in re.findall(r'"name": "([^"]+)"', file.read_text())}
+    recorded = json.loads((ROOT / "baselines" / "area.json").read_text())
+    assert designs == set(recorded)
+    assert all(set(areas) == set(AREAS) for areas in recorded.values())
 
 
 def test_rtl_change_needs_no_approval():
