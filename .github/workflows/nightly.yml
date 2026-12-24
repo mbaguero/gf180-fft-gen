@@ -1,7 +1,7 @@
 name: Nightly
 
-# Random configurations against the reference model. Each run prints the seed
-# that replays it.
+# Random configurations against the reference model, and layouts that take too
+# long for every pull request. Each run prints the seed that replays it.
 on:
   schedule:
     - cron: "17 8 * * *"
@@ -33,3 +33,14 @@ jobs:
           SEED: ${{ inputs.seed || github.run_number }}
           COUNT: ${{ inputs.count || '42' }}
         run: python3 scripts/nightly.py --seed "$SEED" --count "$COUNT" --jobs "$(nproc)" --report "$GITHUB_STEP_SUMMARY"
+
+  layout:
+    name: Layout
+    uses: ./.github/workflows/layout.yml
+    with:
+      minutes: 350 # GitHub stops every job after 6 hours
+      designs: >-
+        [
+          {"name": "fft256", "options": "--points 256"},
+          {"name": "fft64-natural", "options": "--points 64 --natural-order"}
+        ]

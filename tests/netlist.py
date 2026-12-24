@@ -12,7 +12,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from gf180fft.generate import latency
+from gf180fft.generate import latency, reorder_delays
 from model.fft import transform
 
 HARNESS = Path(__file__).resolve().parent / "netlist_main.cpp"
@@ -43,14 +43,17 @@ def stimulus(config, seed):
     """
     mask = (1 << config.width) - 1
     frames = frames_to_test(config, seed)
-    zeros = [(0, 0)] * config.points
+    # Frames of zeros push the real ones out, and then their own first results.
+    held = config.points - 1 + sum(reorder_delays(config))
+    flush = [[(0, 0)] * config.points] * (held // config.points + 1)
     lines = ["reset"]
     lines += [f"{re & mask} {im & mask}" for re, im in frames[-1][:-5]]
     lines += ["reset"]
-    lines += [f"{re & mask} {im & mask}" for frame in [*frames, zeros] for re, im in frame]
-    outputs = [(int(index == 0), *value) for frame in frames for index, value in enumerate(transform(frame, config))]
-    # The last frame of zeros pushes the real ones out, and then its own first result.
-    return lines, [*outputs, (1, 0, 0)]
+    lines += [f"{re & mask} {im & mask}" for frame in [*frames, *flush] for re, im in frame]
+    outputs = [
+        (int(index == 0), *value) for frame in [*frames, *flush] for index, value in enumerate(transform(frame, config))
+    ]
+    return lines, outputs[:-held]
 
 
 def run_stream(sources, toplevel, config, build_dir, seed=1):

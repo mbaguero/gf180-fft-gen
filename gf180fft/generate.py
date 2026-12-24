@@ -301,6 +301,9 @@ GRT_DESIGN_REPAIR_MAX_CAP_PCT: 30
 # 0.8 ns more. Aim for 1 ns of slack so that every corner still passes.
 PL_RESIZER_SETUP_SLACK_MARGIN: 1
 GRT_RESIZER_SETUP_SLACK_MARGIN: 1
+# The same goes for hold, where they cost less than 0.1 ns.
+PL_RESIZER_HOLD_SLACK_MARGIN: 0.2
+GRT_RESIZER_HOLD_SLACK_MARGIN: 0.2
 
 # Each round adds antenna diodes and reroutes, which can expose another net.
 # The rounds stop early once none is left. The default of 3 was too few.
