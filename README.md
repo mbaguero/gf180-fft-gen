@@ -35,14 +35,13 @@ The folder holds the Verilog, LibreLane settings for the foundry's 7-track cells
 
 ## Use the generated module
 
-- Input and output use ready/valid handshakes. A sample moves on each rising clock edge where valid and ready are both high.
-- Drive `i_re` and `i_im` with two's complement samples while `i_valid` is high, and hold them until `i_ready` is high. Gaps are allowed anywhere.
-- Raise `o_ready` when you can take a result. While it is low, the result on the output stays unchanged. The input stops once the stages inside are full, so nothing is lost.
-- The stages inside use the same handshakes with each other. When neither side pauses, the FFT takes one sample per clock.
+[docs/integration.md](docs/integration.md) shows how to place an FFT in a chip: its ports, handshakes, reset, flushing, latency, timing and layout, with [an example](examples/fft_autoflush.v). In short:
+
+- Input and output use ready/valid handshakes. When neither side pauses, the FFT takes one sample per clock.
 - The first sample after reset starts a frame. Every following group of N samples is one frame.
 - `o_first` marks the first result of each frame. Results come out in bit-reversed order unless you choose natural order.
-- Results are the DFT divided by N. For the inverse transform, that is the usual inverse DFT.
 - The last results of a frame leave only as the next frame arrives. Send N zeros to flush the final frame.
+- Results are the DFT divided by N. For the inverse transform, that is the usual inverse DFT.
 - Results saturate instead of wrapping. Saturation can occur when an input's magnitude exceeds full scale, which needs both of its parts to be large.
 
 A 64-point, 16-bit transform has a signal-to-noise ratio of about 71 dB for random input at 70% of full scale. [baselines/accuracy.json](baselines/accuracy.json) lists the floor each tested configuration must meet.
@@ -93,12 +92,7 @@ python3 -m librelane --dockerized --pdk gf180mcuD --run-tag local layout/multipl
 python3 scripts/check_layout.py layout/multiplier/runs/local/final/metrics.json
 ```
 
-A generated FFT comes with its own `config.yaml`, so it builds the same way:
-
-```
-python3 -m gf180fft --points 64 --output build/fft64
-python3 -m librelane --dockerized --pdk gf180mcuD --run-tag local build/fft64/config.yaml
-```
+A generated FFT comes with its own `config.yaml`, so it builds the same way. [The integration guide](docs/integration.md#layout) shows how, and what comes out.
 
 ## How changes merge
 
