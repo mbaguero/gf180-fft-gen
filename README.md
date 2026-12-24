@@ -63,10 +63,11 @@ python3 -m pytest -n auto
 
 The tests compare generated FFTs with the reference model bit for bit, with random gaps and stalls on both sides, and compare the model with NumPy. They also run on deliberately broken copies of the design and confirm that each bug is caught.
 
-Two building blocks are also proven correct by a solver, however long they run:
+Three building blocks are also proven correct by a solver, however long they run:
 
 - The handshake register that ends each butterfly stage never loses, repeats or reorders data, whatever the pattern of valid and ready. This is proven for every sample width. [formal/slice_proof.v](formal/slice_proof.v) states exactly what is proven.
 - The delay line inside each butterfly stage returns every sample, unchanged, after exactly the set number of accepted samples. This is proven for delays of up to 64 samples at every sample width, and for the longer ones, up to 512, at the default width of 16 bits. The delay lines for natural order have other lengths. Those are proven at the default width up to 127 samples, and the longer ones (254, 255 and 511) are not proven. [formal/delay_proof.v](formal/delay_proof.v) states exactly what is proven.
+- The SRAM delay line does the same as the flip-flop one from the moment that, after a reset, as many samples have arrived as it holds. It never reads and writes its memory at once, and never reads what it has not written. This is proven for the seven longest delays an FFT can hold (127, 128, 254, 255, 256, 511 and 512 samples) at every sample width, for any memory that keeps what is written to it. The wiring to the foundry's SRAM macros is tested by simulation. Generated FFTs don't use this delay line yet. [formal/sram_delay_proof.v](formal/sram_delay_proof.v) states exactly what is proven.
 
 The rest of the design is tested by simulation only.
 
@@ -101,4 +102,4 @@ python3 scripts/nightly.py --seed 123 --count 42
 
 ## License
 
-Apache-2.0
+Apache-2.0. The SRAM models in `tests/vendor` are GlobalFoundries' own, under the same license.
