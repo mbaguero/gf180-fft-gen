@@ -52,7 +52,12 @@ python3 -m pytest -n auto
 
 The tests compare generated FFTs with the reference model bit for bit, with random gaps and stalls on both sides, and compare the model with NumPy. They also run on deliberately broken copies of the design and confirm that each bug is caught.
 
-The handshake register that ends each butterfly stage is also proven correct. For every sample width, a solver shows that it never loses, repeats or reorders data, whatever the pattern of valid and ready and however long it runs. [formal/slice_proof.v](formal/slice_proof.v) states exactly what is proven. The rest of the design is tested by simulation only.
+Two building blocks are also proven correct by a solver, however long they run:
+
+- The handshake register that ends each butterfly stage never loses, repeats or reorders data, whatever the pattern of valid and ready. This is proven for every sample width. [formal/slice_proof.v](formal/slice_proof.v) states exactly what is proven.
+- The delay line inside each butterfly stage returns every sample, unchanged, after exactly the set number of accepted samples. This is proven for delays of up to 64 samples at every sample width, and for the longer ones, up to 512, at the default width of 16 bits. [formal/delay_proof.v](formal/delay_proof.v) states exactly what is proven.
+
+The rest of the design is tested by simulation only.
 
 ## Build a layout
 

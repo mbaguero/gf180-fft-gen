@@ -63,17 +63,23 @@ SITUATIONS = {
 }
 
 
-def solve(folder, options, register=None, width=32):
-    """Run Yosys's solver on the proof and return its log."""
-    (folder / "slice.v").write_text(register or SLICE.read_text())
-    shutil.copy(ROOT / "formal" / "slice_proof.v", folder)
+def run_solver(folder, design, parameters, options, source=None, prepare=""):
+    """Run Yosys's solver on the proof of one file in `rtl` and return its log."""
+    top = design.stem.replace("gf180fft_", "") + "_proof"
+    (folder / "design.v").write_text(source or design.read_text())
+    shutil.copy(ROOT / "formal" / f"{top}.v", folder)
+    values = "".join(f" -chparam {name} {value}" for name, value in parameters.items())
     result = subprocess.run(
-        ["yowasp-yosys", "-p", "read_verilog slice.v slice_proof.v; "
-         f"hierarchy -check -top slice_proof -chparam WIDTH {width}; proc; flatten; sat {options}"],
+        ["yowasp-yosys", "-p", f"read_verilog design.v {top}.v; "
+         f"hierarchy -check -top {top}{values}; proc; flatten; {prepare} sat {options}"],
         cwd=folder, capture_output=True, text=True,
     )
     assert result.returncode == 0, result.stderr
     return result.stdout
+
+
+def solve(folder, options, register=None, width=32):
+    return run_solver(folder, SLICE, {"WIDTH": width}, options, source=register)
 
 
 def prove(folder, properties, **design):
@@ -81,7 +87,7 @@ def prove(folder, properties, **design):
     return solve(folder, f"-tempinduct -maxsteps {MAX_STEPS} {goals}", **design)
 
 
-def can_happen(folder, clocks):
+def can_happen(folder, clocks, solve=solve):
     goals = " ".join(
         f"-set-at {number} {name} {value}" for number, clock in enumerate(clocks, 1) for name, value in clock.items()
     )
