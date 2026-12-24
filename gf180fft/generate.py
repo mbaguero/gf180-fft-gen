@@ -228,6 +228,10 @@ GRT_DESIGN_REPAIR_MAX_CAP_PCT: 30
 # 0.8 ns more. Aim for 1 ns of slack so that every corner still passes.
 PL_RESIZER_SETUP_SLACK_MARGIN: 1
 GRT_RESIZER_SETUP_SLACK_MARGIN: 1
+
+# Each round adds antenna diodes and reroutes, which can expose another net.
+# The rounds stop early once none is left. The default of 3 was too few.
+DRT_ANTENNA_REPAIR_ITERS: 10
 """
 
 
