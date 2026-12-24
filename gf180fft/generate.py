@@ -176,6 +176,8 @@ meta:
   substituting_steps:
     +KLayout.DRC: KLayout.Antenna
     +Checker.KLayoutDRC: Checker.KLayoutAntenna
+    # Timing repair resizes gates, which can slow the nets that drive them.
+    +OpenROAD.ResizerTimingPostGRT: OpenROAD.RepairDesignPostGRT
 
 DESIGN_NAME: {name}
 VERILOG_FILES:
