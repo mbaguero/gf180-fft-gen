@@ -26,7 +26,7 @@ REORDER_DEPTHS = sorted({
 PROVEN = [(depth, 2 * (width + 1)) for depth in STAGE_DEPTHS for width in range(8, 25)]
 PROVEN += [(depth, 2 * width) for depth in REORDER_DEPTHS for width in range(8, 25)]
 
-# The bugs below are seeded in lines of 4 or 5. The slowest takes 9 clocks to show.
+# The bugs below are seeded in lines of 4 or 5. The slowest takes 8 clocks to show.
 MAX_STEPS = 10
 
 # Each entry is (name, property that must fail, depth, text in the delay line, replacement).
