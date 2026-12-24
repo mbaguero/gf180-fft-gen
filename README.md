@@ -21,7 +21,11 @@ python3 -m gf180fft --points 64 --width 16 --output build/fft64
 | `--clock-mhz` | 40 | Clock target for layout |
 | `--output` | required | New or empty folder to write to |
 
-The folder holds the Verilog, LibreLane settings for the foundry's 7-track cells at 5 V, and `summary.json` with the latency and scaling.
+The folder holds the Verilog, LibreLane settings for the foundry's 7-track cells at 5 V, and `summary.json` with the latency, the scaling and what the design costs:
+
+- `complex_multipliers` counts the complex multipliers. Each one is built from four real multipliers.
+- `stage_delay_samples` lists the length of each butterfly stage's delay line in samples, in order from input to output.
+- `delay_bits` is the number of bits stored in all the delay lines together.
 
 ## Use the generated module
 

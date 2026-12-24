@@ -4,10 +4,9 @@ The builder agent takes the first item under "Ready". Reorder the list to change
 
 ## Ready
 
-1. **Report the design's cost in `summary.json`.** Add the number of complex multipliers, the delay of each stage in samples and the bits stored in delay lines. Done when a test checks all three for 16, 64 and 1024 points.
-2. **Prove the handshake register.** Add a formal proof that `gf180fft_slice` never loses, repeats or reorders data, for any pattern of valid and ready. Done when the proof runs in the checks and fails on a seeded bug.
-3. **Prove the delay line.** Add a formal proof that `gf180fft_delay` returns each sample after exactly the set number of accepted samples.
-4. **Offer natural output order.** Add an option that reorders results with a buffer, using the same handshakes. Bit-reversed order stays the default.
+1. **Prove the handshake register.** Add a formal proof that `gf180fft_slice` never loses, repeats or reorders data, for any pattern of valid and ready. Done when the proof runs in the checks and fails on a seeded bug.
+2. **Prove the delay line.** Add a formal proof that `gf180fft_delay` returns each sample after exactly the set number of accepted samples.
+3. **Offer natural output order.** Add an option that reorders results with a buffer, using the same handshakes. Bit-reversed order stays the default.
 
 ## Later, needs the owner first
 

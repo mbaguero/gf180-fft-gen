@@ -40,6 +40,18 @@ def latency(config):
     return config.points - 1 + registers
 
 
+def cost(config):
+    """Count the multipliers and delay lines. Twiddle tables and other registers are left out."""
+    stages = plan_stages(config.points)
+    delays = [1 << stage[1] for stage in stages if stage[0] == "butterfly"]
+    return {
+        "complex_multipliers": len(stages) - len(delays),
+        "stage_delay_samples": delays,
+        # A delay line is one bit wider than the samples in each part.
+        "delay_bits": 2 * (config.width + 1) * sum(delays),
+    }
+
+
 def twiddle_module(name, size, config):
     width = config.twiddle_width
     index_width = size.bit_length() - 1
@@ -262,7 +274,7 @@ def generate(config: Config, output, clock_mhz=40.0):
         "output_order": "bit-reversed",
         "scaling": f"1/{config.points}",
         "latency_clocks": latency(config),
-        "delay_bits": 2 * (config.width + 1) * (config.points - 1),
+        **cost(config),
         "clock_mhz": clock_mhz,
     }
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
