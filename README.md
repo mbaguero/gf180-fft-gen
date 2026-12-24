@@ -2,7 +2,7 @@
 
 A generator for streaming FFTs on GlobalFoundries' open 180 nm process, GF180MCU.
 
-It writes synthesizable Verilog for forward and inverse transforms from 16 to 1024 points, taking one complex sample per clock. Generated designs match a bit-exact reference model in simulation. The 64-point, 16-bit FFT has a clean layout of 1.57 mm² at 40 MHz with the foundry's 5 V cells. Other sizes have not been through layout, and nothing has been fabricated.
+It writes synthesizable Verilog for forward and inverse transforms from 16 to 1024 points, taking one complex sample per clock. Generated designs match a bit-exact reference model in simulation. The 64-point, 16-bit FFT has a clean layout of 1.57 mm² at 40 MHz with the foundry's 5 V cells. Other sizes, and designs with SRAM, have not been through layout, and nothing has been fabricated.
 
 ## Generate an FFT
 
@@ -19,6 +19,7 @@ python3 -m gf180fft --points 64 --width 16 --output build/fft64
 | `--twiddle-width` | 16 | Bits in each twiddle factor, 8 to 24 |
 | `--inverse` | off | Generate the inverse transform |
 | `--natural-order` | off | Put results in natural order instead of bit-reversed |
+| `--sram` | auto | Which delay lines go into [SRAM](#sram): `auto` for those that take less area there, `off` for none, or a number for those of at least that many samples |
 | `--clock-mhz` | 40 | Clock target for layout |
 | `--output` | required | New or empty folder to write to |
 
@@ -26,8 +27,11 @@ The folder holds the Verilog, LibreLane settings for the foundry's 7-track cells
 
 - `complex_multipliers` counts the complex multipliers. Each one is built from four real multipliers.
 - `stage_delay_samples` lists the length of each butterfly stage's delay line in samples, in order from input to output.
+- `stage_delay_storage` says for each of these delay lines whether it is in `sram` or `flip-flops`.
 - `delay_bits` is the number of bits stored in the delay lines of all the butterfly stages together.
 - `reorder_bits` is the number of bits stored to put results in natural order, and `reorder_latency_clocks` is the part of the latency that this adds. Both are 0 without `--natural-order`.
+- `reorder_delay_samples` and `reorder_delay_storage` describe the delay lines that put results in natural order, in the same way as those of the stages.
+- `sram_macros` counts the SRAM macros in the design by name.
 
 ## Use the generated module
 
@@ -52,6 +56,14 @@ With `--natural-order`, one more stage reorders the results, using the same hand
 - It also holds back the end of the stream, so N zeros no longer flush the final frame. Send N − 1 zeros plus that many more. Two frames of zeros are always enough, and keep the input aligned if more frames follow.
 - The added stage has not been through layout.
 
+### SRAM
+
+A long delay line can take less area in the foundry's 5 V SRAM macros than in flip-flops. The generator compares the two for each delay line, and [gf180fft/sram.py](gf180fft/sram.py) holds the rule. By default it puts only two into SRAM: the 512-sample delay line of a 1024-point FFT and the 511-sample one that natural order adds to it. Results, handshakes and latency are the same either way.
+
+- No layout with SRAM has been run. The folder's settings place the macros and connect them to power, but take them as a starting point.
+- The macros come with the process files, not with the generated folder. To lint, synthesize or simulate without them, add the stand-ins in `stubs/`. In a simulation these store data like the macros do, but don't report wrong use.
+- To simulate with the foundry's own model instead, delay the macros' inputs, as [tests/sram_models.v](tests/sram_models.v) does. The model reads them until 0.2 ns after the clock edge, when the design's registers have already changed.
+
 ## Run the tests
 
 You need Icarus Verilog, Verilator and Python 3.
@@ -61,13 +73,13 @@ pip install -r requirements.txt
 python3 -m pytest -n auto
 ```
 
-The tests compare generated FFTs with the reference model bit for bit, with random gaps and stalls on both sides, and compare the model with NumPy. They also run on deliberately broken copies of the design and confirm that each bug is caught.
+The tests compare generated FFTs with the reference model bit for bit, with random gaps and stalls on both sides, and compare the model with NumPy. They also run on deliberately broken copies of the design and confirm that each bug is caught. FFTs with SRAM run on strict models of the macros, and fail if a macro is used wrongly even when the results are right.
 
 Three building blocks are also proven correct by a solver, however long they run:
 
 - The handshake register that ends each butterfly stage never loses, repeats or reorders data, whatever the pattern of valid and ready. This is proven for every sample width. [formal/slice_proof.v](formal/slice_proof.v) states exactly what is proven.
 - The delay line inside each butterfly stage returns every sample, unchanged, after exactly the set number of accepted samples. This is proven for delays of up to 64 samples at every sample width, and for the longer ones, up to 512, at the default width of 16 bits. The delay lines for natural order have other lengths. Those are proven at the default width up to 127 samples, and the longer ones (254, 255 and 511) are not proven. [formal/delay_proof.v](formal/delay_proof.v) states exactly what is proven.
-- The SRAM delay line does the same as the flip-flop one from the moment that, after a reset, as many samples have arrived as it holds. It never reads and writes its memory at once, and never reads what it has not written. This is proven for the seven longest delays an FFT can hold (127, 128, 254, 255, 256, 511 and 512 samples) at every sample width, for any memory that keeps what is written to it. The wiring to the foundry's SRAM macros is tested by simulation. Generated FFTs don't use this delay line yet. [formal/sram_delay_proof.v](formal/sram_delay_proof.v) states exactly what is proven.
+- The SRAM delay line does the same as the flip-flop one from the moment that, after a reset, as many samples have arrived as it holds. It never reads and writes its memory at once, and never reads what it has not written. This is proven for the seven longest delays an FFT can hold (127, 128, 254, 255, 256, 511 and 512 samples) at every sample width, for any memory that keeps what is written to it. Shorter ones, which `--sram` can ask for, and the wiring to the foundry's macros are tested by simulation. [formal/sram_delay_proof.v](formal/sram_delay_proof.v) states exactly what is proven.
 
 The rest of the design is tested by simulation only.
 

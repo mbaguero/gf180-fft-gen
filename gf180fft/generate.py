@@ -4,13 +4,19 @@ import json
 import shutil
 from pathlib import Path
 
+from gf180fft.sram import (
+    POWER_GRID, DelayLine, check_option, in_sram, macro_instances, macro_name, macro_settings, sram_butterfly, sram_reorder,
+)
 from model.fft import Config, twiddle_table
 
 LIBRARY = Path(__file__).resolve().parent.parent / "rtl"
 MODULES = ("gf180fft_mul", "gf180fft_delay", "gf180fft_butterfly", "gf180fft_rotator", "gf180fft_slice")
+SRAM_MODULES = ("gf180fft_sram_delay", "gf180fft_sram")
+SRAM_STUBS = "gf180mcu_fd_ip_sram_stubs"
 BUTTERFLY_LATENCY = 2
 ROTATOR_LATENCY = 6
 REORDER_LATENCY = 1
+ASPECT_RATIO = 1.5  # of a layout, height divided by width
 
 
 def module_name(config):
@@ -54,17 +60,40 @@ def latency(config):
     return config.points - 1 + registers + reorder_latency(config)
 
 
-def cost(config):
-    """Count the multipliers and delay lines. Twiddle tables and other registers are left out."""
+def delay_lines(config, sram):
+    """Return the delay lines of the butterfly stages, and those that put results in natural order."""
     stages = plan_stages(config.points)
-    delays = [1 << stage[1] for stage in stages if stage[0] == "butterfly"]
+    # A stage stores one more bit than the samples have in each part.
+    in_stages = [
+        (f"u_stage{index}.u_delay", 1 << stage[1], 2 * (config.width + 1))
+        for index, stage in enumerate(stages) if stage[0] == "butterfly"
+    ]
+    in_reorder = [
+        (f"u_stage{len(stages)}.g_swap[{swap}].g_sram.u_delay", samples, 2 * config.width)
+        for swap, samples in enumerate(reorder_delays(config))
+    ]
+    return [
+        [DelayLine(name, samples, bits, in_sram(samples, bits, sram)) for name, samples, bits in lines]
+        for lines in (in_stages, in_reorder)
+    ]
+
+
+def cost(config, stage_lines, reorder_lines):
+    """Count the multipliers and delay lines. Twiddle tables and other registers are left out."""
+    def storage(lines):
+        return ["sram" if line.in_sram else "flip-flops" for line in lines]
+
+    macros = macro_instances(stage_lines + reorder_lines)
     return {
-        "complex_multipliers": len(stages) - len(delays),
-        "stage_delay_samples": delays,
-        # A delay line is one bit wider than the samples in each part.
-        "delay_bits": 2 * (config.width + 1) * sum(delays),
-        "reorder_bits": 2 * config.width * sum(reorder_delays(config)),
+        "complex_multipliers": sum(stage[0] == "rotator" for stage in plan_stages(config.points)),
+        "stage_delay_samples": [line.samples for line in stage_lines],
+        "stage_delay_storage": storage(stage_lines),
+        "delay_bits": sum(line.samples * line.bits for line in stage_lines),
+        "reorder_delay_samples": [line.samples for line in reorder_lines],
+        "reorder_delay_storage": storage(reorder_lines),
+        "reorder_bits": sum(line.samples * line.bits for line in reorder_lines),
         "reorder_latency_clocks": reorder_latency(config),
+        "sram_macros": {macro_name(words): len(names) for words, names in macros.items()},
     }
 
 
@@ -94,8 +123,8 @@ def twiddle_module(name, size, config):
     return "\n".join(lines) + "\n"
 
 
-def generated_modules(config):
-    """Return {module name: Verilog} for the top level and its twiddle tables."""
+def generated_modules(config, stage_lines, reorder_lines):
+    """Return {module name: Verilog} for the top level, its twiddle tables and the stages with SRAM."""
     name = module_name(config)
     width, bits = config.width, config.stages
     kind = "inverse" if config.inverse else "forward"
@@ -104,6 +133,8 @@ def generated_modules(config):
     first, second = ("im", "re") if config.inverse else ("re", "im")
     body, modules = [], {}
     stages = plan_stages(config.points, config.natural_order)
+    lines_in_sram = {line.name for line in stage_lines if line.in_sram}
+    swaps_in_sram = sum(line.in_sram for line in reorder_lines)
     for index, stage in enumerate(stages):
         ports = [
             ("clk", "clk"), ("rst", "rst"),
@@ -112,9 +143,16 @@ def generated_modules(config):
         if stage[0] == "butterfly":
             module = "gf180fft_butterfly"
             parameters = [("WIDTH", width), ("LOG2_DEPTH", stage[1]), ("ROTATE", stage[2])]
+            if f"u_stage{index}.u_delay" in lines_in_sram:
+                module = "gf180fft_sram_butterfly"
+                modules[module] = sram_butterfly((LIBRARY / "gf180fft_butterfly.v").read_text())
         elif stage[0] == "reorder":
             module = "gf180fft_reorder"
             parameters = [("WIDTH", width), ("LOG2_POINTS", stage[1])]
+            if swaps_in_sram:
+                module = "gf180fft_sram_reorder"
+                modules[module] = sram_reorder((LIBRARY / "gf180fft_reorder.v").read_text())
+                parameters.append(("SRAM_SWAPS", swaps_in_sram))
         else:
             size = stage[1]
             table = f"{name}_twiddle{size}"
@@ -141,6 +179,8 @@ def generated_modules(config):
     last = len(stages)
     order = "natural" if config.natural_order else "bit-reversed"
     flush = "the next two frames arrive" if config.natural_order else "the next frame arrives"
+    macros = "\n// Long delay lines are in the foundry's SRAM macros, which are not in this folder." * bool(
+        lines_in_sram or swaps_in_sram)
     text = f"""\
 // Generated by gf180fft. Do not edit.
 //
@@ -151,7 +191,7 @@ def generated_modules(config):
 // use the same handshakes with each other.
 // The output is the transform divided by {config.points}{' (the usual inverse DFT)' if config.inverse else ''}, in {order} order.
 // o_first marks the first output of each frame. A frame's last results leave
-// only as {flush}.
+// only as {flush}.{macros}
 `default_nettype none
 
 module {name} (
@@ -197,10 +237,10 @@ endmodule
     return {name: text, **modules}
 
 
-def layout_config(config, clock_mhz, modules):
+def layout_config(config, clock_mhz, modules, macros):
     name = module_name(config)
     sources = "\n".join(f"- dir::rtl/{module}.v" for module in modules)
-    return f"""\
+    settings = f"""\
 # LibreLane settings for GlobalFoundries 7-track cells at 5 V.
 # Run with --pdk gf180mcuD.
 meta:
@@ -220,7 +260,7 @@ CLOCK_PORT: clk
 CLOCK_PERIOD: {1000 / clock_mhz:g} # {clock_mhz:g} MHz
 
 FP_CORE_UTIL: 50
-FP_ASPECT_RATIO: 1.5 # like a quarter-size wafer.space slot
+FP_ASPECT_RATIO: {ASPECT_RATIO} # like a quarter-size wafer.space slot
 PL_TARGET_DENSITY_PCT: 60
 
 # Check every corner, and synthesize for the slow one.
@@ -266,26 +306,43 @@ GRT_RESIZER_SETUP_SLACK_MARGIN: 1
 # The rounds stop early once none is left. The default of 3 was too few.
 DRT_ANTENNA_REPAIR_ITERS: 10
 """
+    return settings + macro_settings(macros, ASPECT_RATIO) if macros else settings
 
 
-def generate(config: Config, output, clock_mhz=40.0):
-    """Write the design to `output`, which must not hold files already."""
+def generate(config: Config, output, clock_mhz=40.0, sram="auto"):
+    """Write the design to `output`, which must not hold files already. Return its Verilog files.
+
+    `sram` says which delay lines go into the foundry's SRAM macros: "auto" for
+    those that take less area there, "off" for none, or a number for those of at
+    least that many samples. Such a design also needs the macros. The returned
+    files leave them out, and `stubs` holds a stand-in.
+    """
     if clock_mhz <= 0:
         raise ValueError("the clock must be faster than 0 MHz")
+    check_option(sram)
     output = Path(output)
     if output.exists() and any(output.iterdir()):
         raise ValueError(f"{output} is not empty")
     rtl = output / "rtl"
     rtl.mkdir(parents=True)
     name = module_name(config)
-    generated = generated_modules(config)
+    stage_lines, reorder_lines = delay_lines(config, sram)
+    macros = macro_instances(stage_lines + reorder_lines)
+    generated = generated_modules(config, stage_lines, reorder_lines)
     for module, text in generated.items():
         (rtl / f"{module}.v").write_text(text)
-    library = (*MODULES, "gf180fft_reorder") if config.natural_order else MODULES
+    library = [*MODULES]
+    if config.natural_order and "gf180fft_sram_reorder" not in generated:
+        library.append("gf180fft_reorder")
+    if macros:
+        library += SRAM_MODULES
+        (output / "stubs").mkdir()
+        shutil.copy(LIBRARY / f"{SRAM_STUBS}.v", output / "stubs")
+        (output / "pdn.tcl").write_text(POWER_GRID)
     for module in library:
         shutil.copy(LIBRARY / f"{module}.v", rtl)
     modules = [*generated, *library]
-    (output / "config.yaml").write_text(layout_config(config, clock_mhz, modules))
+    (output / "config.yaml").write_text(layout_config(config, clock_mhz, modules, macros))
     summary = {
         "module": name,
         "points": config.points,
@@ -296,7 +353,7 @@ def generate(config: Config, output, clock_mhz=40.0):
         "output_order": "natural" if config.natural_order else "bit-reversed",
         "scaling": f"1/{config.points}",
         "latency_clocks": latency(config),
-        **cost(config),
+        **cost(config, stage_lines, reorder_lines),
         "clock_mhz": clock_mhz,
     }
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")

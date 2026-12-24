@@ -10,8 +10,8 @@
 // - So is an access before the first clock with CEN high, which the datasheet
 //   forbids, or with an unknown enable or address.
 //
-// `test_sram_delay.py` renames the vendor's modules to `vendor_sram64` and so
-// on, because the design uses their real names. It changes nothing else.
+// `simulation.py` renames the vendor's modules to `vendor_sram64` and so on,
+// because the design uses their real names. It changes nothing else.
 `timescale 1ns / 1ps
 `default_nettype none
 

@@ -46,7 +46,8 @@ def tone(bin_number):
 
 
 async def start(dut):
-    cocotb.start_soon(Clock(dut.clk, CLOCK_NS, unit="ns").start())
+    # The clock starts low, so that reset is on before the first rising edge.
+    Clock(dut.clk, CLOCK_NS, unit="ns").start(start_high=False)
     await reset(dut)
 
 

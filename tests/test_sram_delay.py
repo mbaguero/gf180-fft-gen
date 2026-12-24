@@ -15,6 +15,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from simulation import complaints, sram_models
 
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
@@ -29,7 +30,7 @@ VENDOR = {
 }
 
 # Each entry is (depth, stored width, words in each macro, macros, flip-flops).
-# The depths are those over 100 that generated FFTs hold.
+# The depths are the longest that generated FFTs hold.
 SIZES = [
     (128, 34, 64, 9, 4 * 34 + 9),
     (256, 34, 128, 9, 4 * 34 + 10),
@@ -41,6 +42,11 @@ SIZES = [
     (255, 32, 128, 8, 5 * 32 + 10),
     (511, 32, 256, 8, 5 * 32 + 11),
     (255, 16, 128, 4, 5 * 16 + 10),
+]
+# The shorter depths that generated FFTs hold: in stages at the default width,
+# and for natural order at the smallest. They go into SRAM only on request.
+SHORT = [(depth, 34) for depth in (8, 16, 32, 64)] + [
+    (depth, 16) for depth in (6, 7, 12, 14, 15, 24, 28, 30, 31, 56, 60, 62, 63, 124, 126)
 ]
 # The limits of the design, and the last depths that fit each macro.
 LIMITS = [(4, 34), (5, 34), (130, 34), (131, 34), (132, 34), (258, 34), (259, 34), (260, 34), (514, 34), (515, 34)]
@@ -74,41 +80,32 @@ def macro(words):
     return f"gf180mcu_fd_ip_sram__sram{words}x8m8wm1"
 
 
-def run_bench(bench, folder, parameters, design=(), arguments=()):
-    """Return (counts from the bench's last line, lines that report a problem)."""
-    vendor = []
-    for words in VENDOR:
-        text = (TESTS / "vendor" / f"{macro(words)}.v").read_text()
-        header = f"module {macro(words)} ("
-        assert text.count(header) == 1
-        vendor.append(folder / f"vendor_sram{words}.v")
-        vendor[-1].write_text(text.replace(header, f"module vendor_sram{words} ("))
+def run_bench(bench, folder, parameters, design=(), arguments=(), macros=None):
+    """Return (counts from the bench's last line, lines that report a problem). `macros` replaces the strict models."""
     program = folder / "bench.vvp"
     values = [f"-P{bench}.{name}={value}" for name, value in parameters.items()]
     subprocess.run(
-        ["iverilog", "-g2005", "-s", bench, *values, "-o", program, TESTS / f"{bench}.v", TESTS / "sram_models.v",
-         *design, *vendor],
+        ["iverilog", "-g2005", "-s", bench, *values, "-o", program, TESTS / f"{bench}.v", *design,
+         *(macros or sram_models(folder))],
         check=True,
     )
-    lines = subprocess.run(
-        ["vvp", "-n", program, *arguments], check=True, capture_output=True, text=True,
-    ).stdout.splitlines()
-    done = [line for line in lines if line.startswith("DONE ")]
+    output = subprocess.run(["vvp", "-n", program, *arguments], check=True, capture_output=True, text=True).stdout
+    done = [line for line in output.splitlines() if line.startswith("DONE ")]
     assert len(done) == 1
     counts = {name: int(value) for name, value in re.findall(r"(\w+)=(\d+)", done[0])}
-    # The vendor's model warns when its first access comes too early.
-    return counts, [line for line in lines if "ERROR" in line or "WARNING" in line]
+    return counts, complaints(output)
 
 
-def run_delay(folder, depth, width, clocks, sram_delay=SRAM_DELAY, sram=SRAM):
+def run_delay(folder, depth, width, clocks, sram_delay=SRAM_DELAY, sram=SRAM, macros=None):
     design = [sram_delay, sram, ROOT / "rtl" / "gf180fft_delay.v"]
     # The seed only has to be fixed. This one differs between sizes.
     return run_bench(
-        "sram_delay_bench", folder, {"DEPTH": depth, "WIDTH": width, "CLOCKS": clocks}, design, [f"+seed={depth * width}"]
+        "sram_delay_bench", folder, {"DEPTH": depth, "WIDTH": width, "CLOCKS": clocks}, design, [f"+seed={depth * width}"],
+        macros,
     )
 
 
-@pytest.mark.parametrize("depth,width", [size[:2] for size in SIZES] + LIMITS)
+@pytest.mark.parametrize("depth,width", [size[:2] for size in SIZES] + SHORT + LIMITS)
 def test_matches_flip_flops(tmp_path, depth, width):
     counts, problems = run_delay(tmp_path, depth, width, clocks=20000 + 40 * depth)
     assert problems == []
@@ -160,6 +157,14 @@ def ports(text, module):
     body = re.search(rf"^module {module} \(.*?^endmodule", text, re.S | re.M)[0]
     found = re.findall(r"^\s*(input|output)\s+(?:wire\s+)?(?:\[(\d+):0\])?\s*(\w+)", body, re.M)
     return {name: (direction, int(top or 0) + 1) for direction, top, name in found}
+
+
+@pytest.mark.parametrize("depth", [128, 256, 512])
+def test_stubs_store_data(tmp_path, depth):
+    """There is one depth for each size of macro."""
+    counts, problems = run_delay(tmp_path, depth, 16, clocks=20000, macros=[STUBS])
+    assert problems == []
+    assert counts["compared"] > 10 * depth
 
 
 @pytest.mark.parametrize("words", VENDOR)

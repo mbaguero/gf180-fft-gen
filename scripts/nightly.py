@@ -24,7 +24,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 from gf180fft.generate import generate, module_name  # noqa: E402
 from model.fft import Config  # noqa: E402
-from simulation import simulate  # noqa: E402
+from simulation import simulate, sram_models, stand_ins  # noqa: E402
 from test_fft import TEST_COUNT  # noqa: E402
 
 SIZES = (16, 32, 64, 128, 256, 512, 1024)
@@ -47,13 +47,14 @@ def judge(config, data_seed, folder):
     top = module_name(config)
     files = generate(config, folder / "design")
     lint = subprocess.run(
-        ["verilator", "--lint-only", "-Wall", "--top-module", top, *map(str, files)], capture_output=True, text=True
+        ["verilator", "--lint-only", "-Wall", "--top-module", top, *map(str, files + stand_ins(files))],
+        capture_output=True, text=True,
     )
     if lint.returncode:
         print(lint.stderr, file=sys.stderr)
         return "lint failed"
     env = {"FFT_CONFIG": json.dumps(asdict(config)), "TEST_SEED": str(data_seed)}
-    count, failed = simulate(files, top, "fft_cocotb", folder / "build", env=env)
+    count, failed = simulate([*files, *sram_models(folder)], top, "fft_cocotb", folder / "build", env=env)
     if count != TEST_COUNT:
         return f"{count} of {TEST_COUNT} tests ran"
     return f"{failed} of {count} tests failed" if failed else None
