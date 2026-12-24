@@ -52,6 +52,8 @@ python3 -m pytest -n auto
 
 The tests compare generated FFTs with the reference model bit for bit, with random gaps and stalls on both sides, and compare the model with NumPy. They also run on deliberately broken copies of the design and confirm that each bug is caught.
 
+The handshake register that ends each butterfly stage is also proven correct. For every sample width, a solver shows that it never loses, repeats or reorders data, whatever the pattern of valid and ready and however long it runs. [formal/slice_proof.v](formal/slice_proof.v) states exactly what is proven. The rest of the design is tested by simulation only.
+
 ## Build a layout
 
 You need Docker. LibreLane downloads the process files on the first run. This builds the multiplier:
