@@ -267,14 +267,18 @@ PL_TARGET_DENSITY_PCT: 60
 TIMING_VIOLATION_CORNERS: ["*"]
 SYNTH_CORNER: nom_ss_125C_4v50
 # Stop the clock of registers that hold their value during a stall. This takes
-# less area than a multiplexer for each bit.
-SYNTH_CLOCKGATE_MIN_WIDTH: 8
+# less area than a multiplexer for each bit. Leave out the counters: a clock
+# branch for so few registers is hard to keep in step with the large ones.
+SYNTH_CLOCKGATE_MIN_WIDTH: 16
 RUN_POST_GRT_DESIGN_REPAIR: true
 RUN_POST_GRT_RESIZER_TIMING: true
 
-# Delay cells must not be used as ordinary buffers.
+# Delay cells must not be used as ordinary buffers. The oai33 gates switch too
+# slowly for the slew target below even with one small load, so each repair
+# would add another buffer behind them without fixing anything.
 EXTRA_EXCLUDED_CELLS:
 - gf180mcu_fd_sc_mcu7t5v0__dly*
+- gf180mcu_fd_sc_mcu7t5v0__oai33_*
 
 # Keep the clock tree's nets under the 0.2 pF limit in the process files.
 CTS_MAX_CAP: 0.15
