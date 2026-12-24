@@ -1,0 +1,35 @@
+name: Nightly
+
+# Random configurations against the reference model. Each run prints the seed
+# that replays it.
+on:
+  schedule:
+    - cron: "17 8 * * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: Seed to replay (default is the run's number)
+      count:
+        description: How many configurations to test
+        default: "42"
+
+permissions:
+  contents: read
+
+jobs:
+  random:
+    name: Random configurations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install simulators
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q iverilog verilator
+      - run: pip install -r requirements.txt
+      - name: Test random configurations
+        env:
+          SEED: ${{ inputs.seed || github.run_number }}
+          COUNT: ${{ inputs.count || '42' }}
+        run: python3 scripts/nightly.py --seed "$SEED" --count "$COUNT" --jobs "$(nproc)" --report "$GITHUB_STEP_SUMMARY"

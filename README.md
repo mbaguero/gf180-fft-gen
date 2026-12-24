@@ -2,7 +2,7 @@
 
 A generator for streaming FFTs on GlobalFoundries' open 180 nm process, GF180MCU.
 
-It writes synthesizable Verilog for forward and inverse transforms from 16 to 1024 points, taking one complex sample per clock. Generated designs match a bit-exact reference model in simulation. Only the 16×16 multiplier has been through layout so far, and nothing has been fabricated.
+It writes synthesizable Verilog for forward and inverse transforms from 16 to 1024 points, taking one complex sample per clock. Generated designs match a bit-exact reference model in simulation. The 64-point, 16-bit FFT has a clean layout of 1.57 mm² at 40 MHz with the foundry's 5 V cells. Other sizes have not been through layout, and nothing has been fabricated.
 
 ## Generate an FFT
 
@@ -68,6 +68,14 @@ python3 -m librelane --dockerized --pdk gf180mcuD --run-tag local build/fft64/co
 ## How changes merge
 
 Every pull request runs lint, simulation, layout and a simulation of the finished netlist. Changes to the checks themselves also need the owner's approval.
+
+Each night, a longer run tests random sizes and widths. To replay one, use the seed it printed:
+
+```
+python3 scripts/nightly.py --seed 123 --count 42
+```
+
+[BACKLOG.md](BACKLOG.md) lists what comes next, and `agents/` holds the instructions for the agents that work on it.
 
 ## License
 
