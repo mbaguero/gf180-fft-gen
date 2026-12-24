@@ -48,6 +48,17 @@ def test_tone_lands_in_its_bin(inverse):
         assert np.max(np.abs(np.delete(output, k))) < 4
 
 
+@pytest.mark.parametrize("points", [16, 32])
+@pytest.mark.parametrize("inverse", [False, True])
+def test_natural_order_puts_each_tone_at_its_index(points, inverse):
+    config = Config(points, inverse=inverse, natural_order=True)
+    sign = -1 if inverse else 1
+    for k in range(points):
+        angles = sign * 2 * np.pi * k * np.arange(points) / points
+        output = transform([(round(30000 * np.cos(a)), round(30000 * np.sin(a))) for a in angles], config)
+        assert [abs(re) + abs(im) > 1000 for re, im in output] == [index == k for index in range(points)]
+
+
 @pytest.mark.parametrize("value,expected", [(-6, -2), (-5, -1), (-2, 0), (2, 0), (3, 1), (6, 2), (7, 2)])
 def test_round_half_to_even(value, expected):
     assert round_shift(value, 2) == expected

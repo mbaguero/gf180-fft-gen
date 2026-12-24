@@ -18,6 +18,7 @@ python3 -m gf180fft --points 64 --width 16 --output build/fft64
 | `--width` | 16 | Bits in each real and imaginary part, 8 to 24 |
 | `--twiddle-width` | 16 | Bits in each twiddle factor, 8 to 24 |
 | `--inverse` | off | Generate the inverse transform |
+| `--natural-order` | off | Put results in natural order instead of bit-reversed |
 | `--clock-mhz` | 40 | Clock target for layout |
 | `--output` | required | New or empty folder to write to |
 
@@ -25,7 +26,8 @@ The folder holds the Verilog, LibreLane settings for the foundry's 7-track cells
 
 - `complex_multipliers` counts the complex multipliers. Each one is built from four real multipliers.
 - `stage_delay_samples` lists the length of each butterfly stage's delay line in samples, in order from input to output.
-- `delay_bits` is the number of bits stored in all the delay lines together.
+- `delay_bits` is the number of bits stored in the delay lines of all the butterfly stages together.
+- `reorder_bits` is the number of bits stored to put results in natural order, and `reorder_latency_clocks` is the part of the latency that this adds. Both are 0 without `--natural-order`.
 
 ## Use the generated module
 
@@ -34,12 +36,21 @@ The folder holds the Verilog, LibreLane settings for the foundry's 7-track cells
 - Raise `o_ready` when you can take a result. While it is low, the result on the output stays unchanged. The input stops once the stages inside are full, so nothing is lost.
 - The stages inside use the same handshakes with each other. When neither side pauses, the FFT takes one sample per clock.
 - The first sample after reset starts a frame. Every following group of N samples is one frame.
-- `o_first` marks the first result of each frame. Results come out in bit-reversed order.
+- `o_first` marks the first result of each frame. Results come out in bit-reversed order unless you choose natural order.
 - Results are the DFT divided by N. For the inverse transform, that is the usual inverse DFT.
 - The last results of a frame leave only as the next frame arrives. Send N zeros to flush the final frame.
 - Results saturate instead of wrapping. Saturation can occur when an input's magnitude exceeds full scale, which needs both of its parts to be large.
 
 A 64-point, 16-bit transform has a signal-to-noise ratio of about 71 dB for random input at 70% of full scale. [baselines/accuracy.json](baselines/accuracy.json) lists the floor each tested configuration must meet.
+
+### Natural order
+
+With `--natural-order`, one more stage reorders the results, using the same handshakes. Result k of each frame is then frequency k, or sample k for the inverse transform. Everything else above still holds, except for the end of the stream:
+
+- `o_first` still marks the first result of each frame, which is result 0 in both orders.
+- The added stage holds (√N − 1)² samples when N is an even power of two, and (√(2N) − 1)(√(N/2) − 1) otherwise. That is 49 samples for 64 points and 961 for 1024. Results leave that many samples later, plus one clock.
+- It also holds back the end of the stream, so N zeros no longer flush the final frame. Send N − 1 zeros plus that many more. Two frames of zeros are always enough, and keep the input aligned if more frames follow.
+- The added stage has not been through layout.
 
 ## Run the tests
 
@@ -52,7 +63,12 @@ python3 -m pytest -n auto
 
 The tests compare generated FFTs with the reference model bit for bit, with random gaps and stalls on both sides, and compare the model with NumPy. They also run on deliberately broken copies of the design and confirm that each bug is caught.
 
-The handshake register that ends each butterfly stage is also proven correct. For every sample width, a solver shows that it never loses, repeats or reorders data, whatever the pattern of valid and ready and however long it runs. [formal/slice_proof.v](formal/slice_proof.v) states exactly what is proven. The rest of the design is tested by simulation only.
+Two building blocks are also proven correct by a solver, however long they run:
+
+- The handshake register that ends each butterfly stage never loses, repeats or reorders data, whatever the pattern of valid and ready. This is proven for every sample width. [formal/slice_proof.v](formal/slice_proof.v) states exactly what is proven.
+- The delay line inside each butterfly stage returns every sample, unchanged, after exactly the set number of accepted samples. This is proven for delays of up to 64 samples at every sample width, and for the longer ones, up to 512, at the default width of 16 bits. The delay lines for natural order have other lengths. Those are proven at the default width up to 127 samples, and the longer ones (254, 255 and 511) are not proven. [formal/delay_proof.v](formal/delay_proof.v) states exactly what is proven.
+
+The rest of the design is tested by simulation only.
 
 ## Build a layout
 

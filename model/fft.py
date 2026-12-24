@@ -8,7 +8,8 @@ beyond the arithmetic that both must agree on:
 * Every butterfly halves its result, so the output is the DFT divided by N.
 * Halving and twiddle products round half to even, then saturate.
 * Twiddle factors have two integer bits, so that 1.0 is exact.
-* The output is in bit-reversed order.
+* The output is in bit-reversed order, unless the configuration asks for natural
+  order.
 """
 
 import math
@@ -21,6 +22,7 @@ class Config:
     width: int = 16
     twiddle_width: int = 16
     inverse: bool = False
+    natural_order: bool = False
 
     def __post_init__(self):
         if self.points not in (16, 32, 64, 128, 256, 512, 1024):
@@ -113,7 +115,9 @@ def transform(samples, config):
         size //= 4
     if size == 2:
         data = _butterflies(data, 2, config.width, rotate=False)
-    return [(im, re) for re, im in data] if config.inverse else data
+    if config.inverse:
+        data = [(im, re) for re, im in data]
+    return natural_order(data) if config.natural_order else data
 
 
 def natural_order(data):

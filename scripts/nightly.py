@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Hold randomly chosen FFTs to the reference model.
 
-Pull requests test a fixed set of configurations. This draws from every size
-and width the generator accepts, and a new seed drives the test data as well.
+Pull requests test a fixed set of configurations. This draws from every size,
+width and output order the generator accepts, and a new seed drives the test
+data as well.
 The same seed and count always give the same run:
 
     python3 scripts/nightly.py --seed 123 --count 24
@@ -34,7 +35,9 @@ def draw(seed, count):
     rng = random.Random(seed)
     cases = []
     for number in range(count):
-        config = Config(SIZES[number % len(SIZES)], rng.randint(8, 24), rng.randint(8, 24), rng.random() < 0.5)
+        config = Config(
+            SIZES[number % len(SIZES)], rng.randint(8, 24), rng.randint(8, 24), rng.random() < 0.5, rng.random() < 0.5
+        )
         cases.append((config, rng.randrange(1, 1 << 31)))
     return cases
 
@@ -81,11 +84,14 @@ def main():
     lines = [
         f"Replay with `python3 scripts/nightly.py --seed {args.seed} --count {args.count}`",
         "",
-        "| Points | Width | Twiddle width | Inverse | Data seed | Result |",
-        "| --- | --- | --- | --- | --- | --- |",
+        "| Points | Width | Twiddle width | Inverse | Natural order | Data seed | Result |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     for (config, data_seed), problem in zip(cases, problems):
-        cells = [config.points, config.width, config.twiddle_width, config.inverse, data_seed, problem or "pass"]
+        cells = [
+            config.points, config.width, config.twiddle_width, config.inverse, config.natural_order, data_seed,
+            problem or "pass",
+        ]
         lines.append("| " + " | ".join(map(str, cells)) + " |")
     failures = sum(problem is not None for problem in problems)
     lines += ["", f"{len(cases) - failures} of {len(cases)} configurations passed."]

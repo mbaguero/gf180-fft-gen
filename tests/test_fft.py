@@ -19,10 +19,14 @@ CONFIGS = [
     Config(64, width=12, twiddle_width=14),
     Config(64, width=9, twiddle_width=18),
     Config(256),
+    Config(16, natural_order=True),
+    Config(32, natural_order=True),
+    Config(64, natural_order=True),
+    Config(128, width=9, twiddle_width=14, inverse=True, natural_order=True),
 ]
 
 # Each entry is (name, file, text in that file, replacement). Every one must be
-# caught by the 64-point tests.
+# caught by the 64-point tests. Bugs in the reorder buffer run in natural order.
 SEEDED_BUGS = [
     ("turn_by_plus_j", "gf180fft_butterfly", "add(a_im, b_im, turn)", "add(a_im, b_im, ~turn)"),
     ("no_turn", "gf180fft_butterfly", "(ROTATE != 0) && count[COUNT_WIDTH-1]", "1'b0"),
@@ -45,15 +49,29 @@ SEEDED_BUGS = [
     ("marker_ignores_stalls", "fft64", "else if (o_valid & o_ready) count", "else if (o_valid) count"),
     ("marker_off_by_one", "fft64", "count == 6'd0", "count == 6'd1"),
     ("twiddle_off_by_one", "fft64_twiddle64", "6'd21: {o_re, o_im} = {16'd", "6'd21: {o_re, o_im} = 32'd1 ^ {16'd"),
+    ("reorder_never_skips", "gf180fft_reorder", "out = skip ? in : stored", "out = stored"),
+    ("reorder_drops_waiting_sample", "gf180fft_reorder", ".i_data(skip ? stored : in)", ".i_data(in)"),
+    ("reorder_skips_wrong_samples", "gf180fft_reorder", "== (ONE << HIGH)", "== (ONE << LOW)"),
+    ("reorder_forgets_earlier_swaps", "gf180fft_reorder", "count[HIGH:0] + OFFSET", "count[HIGH:0]"),
+    ("reorder_ignores_gaps", "gf180fft_reorder", ".en    (take)", ".en    (i_ready)"),
+    ("reorder_ignores_stalls", "gf180fft_reorder", "take = i_valid & i_ready", "take = i_valid"),
+    ("reorder_starts_too_early", "gf180fft_reorder", "count == LAST", "count == LAST - 1'b1"),
+    ("reorder_starts_too_late", "gf180fft_reorder", "count == LAST", "count == LAST + 1'b1"),
+    # These two registers clear at power-up, but not at a later reset.
+    ("reorder_reset_keeps_position", "gf180fft_reorder", "count  <= {", "if (^count === 1'bx) count <= {"),
+    ("reorder_reset_keeps_output_on", "gf180fft_reorder", "primed <= 1'b0", "if (primed === 1'bx) primed <= 1'b0"),
 ]
 
 # Each entry is (configuration, complex multipliers, delay of each stage in
-# samples, bits in the delay lines).
+# samples, bits in the delay lines, bits in the reorder buffer).
 COSTS = [
-    (Config(16), 1, [8, 4, 2, 1], 510),
-    (Config(64), 2, [32, 16, 8, 4, 2, 1], 2142),
-    (Config(64, width=12, twiddle_width=14), 2, [32, 16, 8, 4, 2, 1], 1638),
-    (Config(1024), 4, [512, 256, 128, 64, 32, 16, 8, 4, 2, 1], 34782),
+    (Config(16), 1, [8, 4, 2, 1], 510, 0),
+    (Config(64), 2, [32, 16, 8, 4, 2, 1], 2142, 0),
+    (Config(64, width=12, twiddle_width=14), 2, [32, 16, 8, 4, 2, 1], 1638, 0),
+    (Config(1024), 4, [512, 256, 128, 64, 32, 16, 8, 4, 2, 1], 34782, 0),
+    (Config(64, natural_order=True), 2, [32, 16, 8, 4, 2, 1], 2142, 1568),
+    (Config(32, width=9, natural_order=True), 2, [16, 8, 4, 2, 1], 620, 378),
+    (Config(1024, natural_order=True), 4, [512, 256, 128, 64, 32, 16, 8, 4, 2, 1], 34782, 30752),
 ]
 
 
@@ -70,7 +88,7 @@ def test_matches_model(tmp_path, config):
 
 @pytest.mark.parametrize("name,module,old,new", SEEDED_BUGS, ids=[bug[0] for bug in SEEDED_BUGS])
 def test_seeded_bug_is_caught(tmp_path, name, module, old, new):
-    config = Config(64)
+    config = Config(64, natural_order=module == "gf180fft_reorder")
     files = generate(config, tmp_path / "design")
     path = next(file for file in files if file.stem == module)
     source = path.read_text()
@@ -81,9 +99,10 @@ def test_seeded_bug_is_caught(tmp_path, name, module, old, new):
     assert failed > 0
 
 
+@pytest.mark.parametrize("natural_order", [False, True])
 @pytest.mark.parametrize("points", [16, 32, 64, 128, 256, 512, 1024])
-def test_lint(tmp_path, points):
-    config = Config(points)
+def test_lint(tmp_path, points, natural_order):
+    config = Config(points, natural_order=natural_order)
     files = generate(config, tmp_path)
     subprocess.run(
         ["verilator", "--lint-only", "-Wall", "--top-module", module_name(config), *map(str, files)], check=True
@@ -91,7 +110,7 @@ def test_lint(tmp_path, points):
 
 
 def measure_cost(files, config, folder):
-    """Read the same three costs from the Verilog, as Yosys understands it."""
+    """Read the same four costs from the Verilog, as Yosys understands it."""
     subprocess.run(
         ["yowasp-yosys", "-q", "-p", f"read_verilog {' '.join(f'rtl/{file.name}' for file in files)}; "
          f"hierarchy -top {module_name(config)}; proc; flatten; write_json design.json"],
@@ -104,13 +123,33 @@ def measure_cost(files, config, folder):
         (int(match[1]), bits[name], bits[f"u_stage{match[1]}.u_delay.i_data"])
         for name in bits if (match := re.fullmatch(r"u_stage(\d+)\.u_delay\.shift", name))
     )
-    return len(multipliers), [stored // width for _, stored, width in lines], sum(stored for _, stored, _ in lines)
+    reorder_bits = sum(bits[name] for name in bits if re.fullmatch(r"u_stage\d+\.g_swap\[\d+\]\.u_delay\.shift", name))
+    return (
+        len(multipliers), [stored // width for _, stored, width in lines], sum(stored for _, stored, _ in lines),
+        reorder_bits,
+    )
 
 
-@pytest.mark.parametrize("config,multipliers,delays,delay_bits", COSTS, ids=[str(cost[0]) for cost in COSTS])
-def test_summary_reports_cost(tmp_path, config, multipliers, delays, delay_bits):
+@pytest.mark.parametrize("config,multipliers,delays,delay_bits,reorder_bits", COSTS, ids=[str(cost[0]) for cost in COSTS])
+def test_summary_reports_cost(tmp_path, config, multipliers, delays, delay_bits, reorder_bits):
     files = generate(config, tmp_path)
     summary = json.loads((tmp_path / "summary.json").read_text())
-    reported = summary["complex_multipliers"], summary["stage_delay_samples"], summary["delay_bits"]
-    assert reported == (multipliers, delays, delay_bits)
+    reported = tuple(
+        summary[key] for key in ("complex_multipliers", "stage_delay_samples", "delay_bits", "reorder_bits")
+    )
+    assert reported == (multipliers, delays, delay_bits, reorder_bits)
     assert measure_cost(files, config, tmp_path) == reported
+
+
+@pytest.mark.parametrize("points,clocks", [(16, 10), (32, 22), (64, 50), (1024, 962)])
+def test_summary_reports_reorder_latency(tmp_path, points, clocks):
+    """The cocotb tests hold `latency_clocks` to the design."""
+    summaries = []
+    for natural_order in (False, True):
+        folder = tmp_path / str(natural_order)
+        generate(Config(points, natural_order=natural_order), folder)
+        summaries.append(json.loads((folder / "summary.json").read_text()))
+    default, natural = summaries
+    assert (default["output_order"], natural["output_order"]) == ("bit-reversed", "natural")
+    assert (default["reorder_latency_clocks"], natural["reorder_latency_clocks"]) == (0, clocks)
+    assert natural["latency_clocks"] == default["latency_clocks"] + clocks

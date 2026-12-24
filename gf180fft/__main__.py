@@ -11,11 +11,12 @@ def main():
     parser.add_argument("--width", type=int, default=16, help="bits in each real and imaginary part (default: 16)")
     parser.add_argument("--twiddle-width", type=int, default=16, help="bits in each twiddle factor (default: 16)")
     parser.add_argument("--inverse", action="store_true", help="generate the inverse transform")
+    parser.add_argument("--natural-order", action="store_true", help="put results in natural order instead of bit-reversed")
     parser.add_argument("--clock-mhz", type=float, default=40.0, help="layout clock target (default: 40)")
     parser.add_argument("--output", required=True, help="new or empty folder to write to")
     args = parser.parse_args()
     try:
-        config = Config(args.points, args.width, args.twiddle_width, args.inverse)
+        config = Config(args.points, args.width, args.twiddle_width, args.inverse, args.natural_order)
         files = generate(config, args.output, args.clock_mhz)
     except ValueError as error:
         sys.exit(f"gf180fft: {error}")

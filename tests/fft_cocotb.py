@@ -11,14 +11,17 @@ import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import FallingEdge, Timer
 
-from gf180fft.generate import latency, plan_stages
+from gf180fft.generate import latency, plan_stages, reorder_delays
 from model.fft import Config, transform
 
 CONFIG = Config(**json.loads(os.environ["FFT_CONFIG"]))
 SEED = int(os.environ.get("TEST_SEED", "1"))
 TOP = (1 << (CONFIG.width - 1)) - 1
 CLOCK_NS = 25
-STAGES = len(plan_stages(CONFIG.points))
+STAGES = len(plan_stages(CONFIG.points, CONFIG.natural_order))
+
+# Zeros that push out every real frame, and then their own first result.
+FLUSH = [(0, 0)] * (CONFIG.points + sum(reorder_delays(CONFIG)))
 
 # What each link between stages is holding for a receiver that isn't ready.
 waiting = {}
@@ -105,8 +108,7 @@ async def clock(dut, sample, outputs, ready=True):
 async def check(dut, frames, gap=lambda: False, stall=lambda: False):
     """Stream frames from reset, push them out with zeros, and compare exactly."""
     outputs = []
-    samples = [sample for frame in [*frames, [(0, 0)] * CONFIG.points] for sample in frame]
-    # The zeros push out every real frame, and then their own first result.
+    samples = [sample for frame in [*frames, FLUSH] for sample in frame]
     expected = len(frames) * CONFIG.points + 1
     sent = 0
     offered = False
@@ -204,7 +206,7 @@ async def long_stall(dut):
     """A receiver that isn't ready stops the input, and nothing is lost."""
     rng = random.Random(SEED + 6)
     frames = [random_frame(rng) for _ in range(3)]
-    samples = [sample for frame in [*frames, [(0, 0)] * CONFIG.points] for sample in frame]
+    samples = [sample for frame in [*frames, FLUSH] for sample in frame]
     await start(dut)
     outputs, sent = [], 0
     for _ in range(4 * len(samples)):
