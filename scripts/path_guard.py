@@ -16,6 +16,7 @@ PROTECTED = (
     "baselines/",
     "scripts/",
     "layout/",
+    "agents/",
     "CLAUDE.md",
 )
 
