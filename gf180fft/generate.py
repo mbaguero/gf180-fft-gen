@@ -176,6 +176,8 @@ meta:
   substituting_steps:
     +KLayout.DRC: KLayout.Antenna
     +Checker.KLayoutDRC: Checker.KLayoutAntenna
+    # Timing repair resizes gates, which can slow the nets that drive them.
+    +OpenROAD.ResizerTimingPostGRT: OpenROAD.RepairDesignPostGRT
 
 DESIGN_NAME: {name}
 VERILOG_FILES:
@@ -184,12 +186,16 @@ VERILOG_FILES:
 CLOCK_PORT: clk
 CLOCK_PERIOD: {1000 / clock_mhz:g} # {clock_mhz:g} MHz
 
-FP_CORE_UTIL: 45
-PL_TARGET_DENSITY_PCT: 55
+FP_CORE_UTIL: 50
+FP_ASPECT_RATIO: 1.5 # like a quarter-size wafer.space slot
+PL_TARGET_DENSITY_PCT: 60
 
 # Check every corner, and synthesize for the slow one.
 TIMING_VIOLATION_CORNERS: ["*"]
 SYNTH_CORNER: nom_ss_125C_4v50
+# Stop the clock of registers that hold their value during a stall. This takes
+# less area than a multiplexer for each bit.
+SYNTH_CLOCKGATE_MIN_WIDTH: 8
 RUN_POST_GRT_DESIGN_REPAIR: true
 RUN_POST_GRT_RESIZER_TIMING: true
 
@@ -222,6 +228,10 @@ GRT_DESIGN_REPAIR_MAX_CAP_PCT: 30
 # 0.8 ns more. Aim for 1 ns of slack so that every corner still passes.
 PL_RESIZER_SETUP_SLACK_MARGIN: 1
 GRT_RESIZER_SETUP_SLACK_MARGIN: 1
+
+# Each round adds antenna diodes and reroutes, which can expose another net.
+# The rounds stop early once none is left. The default of 3 was too few.
+DRT_ANTENNA_REPAIR_ITERS: 10
 """
 
 
