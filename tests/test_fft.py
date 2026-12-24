@@ -1,6 +1,7 @@
 """Run generated FFTs, and deliberately broken copies, against the reference model."""
 
 import json
+import re
 import subprocess
 from dataclasses import asdict
 
@@ -46,6 +47,15 @@ SEEDED_BUGS = [
     ("twiddle_off_by_one", "fft64_twiddle64", "6'd21: {o_re, o_im} = {16'd", "6'd21: {o_re, o_im} = 32'd1 ^ {16'd"),
 ]
 
+# Each entry is (configuration, complex multipliers, delay of each stage in
+# samples, bits in the delay lines).
+COSTS = [
+    (Config(16), 1, [8, 4, 2, 1], 510),
+    (Config(64), 2, [32, 16, 8, 4, 2, 1], 2142),
+    (Config(64, width=12, twiddle_width=14), 2, [32, 16, 8, 4, 2, 1], 1638),
+    (Config(1024), 4, [512, 256, 128, 64, 32, 16, 8, 4, 2, 1], 34782),
+]
+
 
 def run(files, config, build_dir):
     env = {"FFT_CONFIG": json.dumps(asdict(config))}
@@ -78,3 +88,29 @@ def test_lint(tmp_path, points):
     subprocess.run(
         ["verilator", "--lint-only", "-Wall", "--top-module", module_name(config), *map(str, files)], check=True
     )
+
+
+def measure_cost(files, config, folder):
+    """Read the same three costs from the Verilog, as Yosys understands it."""
+    subprocess.run(
+        ["yowasp-yosys", "-q", "-p", f"read_verilog {' '.join(f'rtl/{file.name}' for file in files)}; "
+         f"hierarchy -top {module_name(config)}; proc; flatten; write_json design.json"],
+        cwd=folder, check=True,
+    )
+    design = json.loads((folder / "design.json").read_text())["modules"][module_name(config)]
+    bits = {name: len(net["bits"]) for name, net in design["netnames"].items()}
+    multipliers = [name for name in bits if re.fullmatch(r"u_stage\d+\.u_re_re\.o_p", name)]
+    lines = sorted(
+        (int(match[1]), bits[name], bits[f"u_stage{match[1]}.u_delay.i_data"])
+        for name in bits if (match := re.fullmatch(r"u_stage(\d+)\.u_delay\.shift", name))
+    )
+    return len(multipliers), [stored // width for _, stored, width in lines], sum(stored for _, stored, _ in lines)
+
+
+@pytest.mark.parametrize("config,multipliers,delays,delay_bits", COSTS, ids=[str(cost[0]) for cost in COSTS])
+def test_summary_reports_cost(tmp_path, config, multipliers, delays, delay_bits):
+    files = generate(config, tmp_path)
+    summary = json.loads((tmp_path / "summary.json").read_text())
+    reported = summary["complex_multipliers"], summary["stage_delay_samples"], summary["delay_bits"]
+    assert reported == (multipliers, delays, delay_bits)
+    assert measure_cost(files, config, tmp_path) == reported
