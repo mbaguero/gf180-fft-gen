@@ -32,6 +32,8 @@ module gf180fft_sram #(
     // verilator lint_on UNUSEDSIGNAL
     assign o_data = q[WIDTH-1:0];
 
+    // Layout settings name each macro. An `else if` would add a level to the name
+    // in some tools, so each size has an `if` of its own.
     genvar i;
     generate
         for (i = 0; i < MACROS; i = i + 1) begin : g_macro
@@ -39,15 +41,18 @@ module gf180fft_sram #(
                 gf180mcu_fd_ip_sram__sram64x8m8wm1 u_sram (
                     .CLK(clk), .CEN(off), .GWEN(read_n), .WEN(8'h00), .A(addr), .D(d[8*i +: 8]), .Q(q[8*i +: 8])
                 );
-            end else if (ADDRESS_BITS == 7) begin : g_128
+            end
+            if (ADDRESS_BITS == 7) begin : g_128
                 gf180mcu_fd_ip_sram__sram128x8m8wm1 u_sram (
                     .CLK(clk), .CEN(off), .GWEN(read_n), .WEN(8'h00), .A(addr), .D(d[8*i +: 8]), .Q(q[8*i +: 8])
                 );
-            end else if (ADDRESS_BITS == 8) begin : g_256
+            end
+            if (ADDRESS_BITS == 8) begin : g_256
                 gf180mcu_fd_ip_sram__sram256x8m8wm1 u_sram (
                     .CLK(clk), .CEN(off), .GWEN(read_n), .WEN(8'h00), .A(addr), .D(d[8*i +: 8]), .Q(q[8*i +: 8])
                 );
-            end else begin : g_refuse
+            end
+            if (ADDRESS_BITS < 6 || ADDRESS_BITS > 8) begin : g_refuse
                 // No such module exists, so every tool stops here with this name.
                 gf180fft_sram_needs_ADDRESS_BITS_from_6_to_8 u_error ();
             end

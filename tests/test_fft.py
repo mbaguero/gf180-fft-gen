@@ -8,7 +8,7 @@ from dataclasses import asdict
 import pytest
 from gf180fft.generate import generate, module_name
 from model.fft import Config
-from simulation import simulate
+from simulation import simulate, stand_ins
 
 TEST_COUNT = 10
 CONFIGS = [
@@ -75,8 +75,9 @@ COSTS = [
 ]
 
 
-def run(files, config, build_dir):
-    env = {"FFT_CONFIG": json.dumps(asdict(config))}
+def run(files, config, build_dir, tests=""):
+    """Return (tests run, tests failed). `tests` is a regular expression that selects some of them."""
+    env = {"FFT_CONFIG": json.dumps(asdict(config)), "COCOTB_TEST_FILTER": tests}
     return simulate(files, module_name(config), "fft_cocotb", build_dir, env=env)
 
 
@@ -104,6 +105,7 @@ def test_seeded_bug_is_caught(tmp_path, name, module, old, new):
 def test_lint(tmp_path, points, natural_order):
     config = Config(points, natural_order=natural_order)
     files = generate(config, tmp_path)
+    files += stand_ins(files)
     subprocess.run(
         ["verilator", "--lint-only", "-Wall", "--top-module", module_name(config), *map(str, files)], check=True
     )
@@ -132,7 +134,8 @@ def measure_cost(files, config, folder):
 
 @pytest.mark.parametrize("config,multipliers,delays,delay_bits,reorder_bits", COSTS, ids=[str(cost[0]) for cost in COSTS])
 def test_summary_reports_cost(tmp_path, config, multipliers, delays, delay_bits, reorder_bits):
-    files = generate(config, tmp_path)
+    # This finds delay lines by their flip-flops. `test_fft_sram.py` looks at the others.
+    files = generate(config, tmp_path, sram="off")
     summary = json.loads((tmp_path / "summary.json").read_text())
     reported = tuple(
         summary[key] for key in ("complex_multipliers", "stage_delay_samples", "delay_bits", "reorder_bits")
