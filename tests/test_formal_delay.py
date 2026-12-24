@@ -7,17 +7,20 @@ clocks, any data and any pattern of `en`. The delay line's file is read as it is
 
 import pytest
 import test_formal
-from gf180fft.generate import plan_stages
+from gf180fft.generate import plan_stages, reorder_delays
+from model.fft import Config
 from test_formal import ROOT, run_solver
 
 DELAY = ROOT / "rtl" / "gf180fft_delay.v"
 PROPERTIES = ("word_ok", "slot_ok")
 
-# Every length and width that a generated FFT can hold. A delay line stores one
-# complex sample, with one more bit in each part than the FFT's own width.
+SIZES = (16, 32, 64, 128, 256, 512, 1024)
+
+# Every length and width that a butterfly stage can hold. Its delay line stores
+# one complex sample, with one more bit in each part than the FFT's own width.
 DEPTHS = sorted({
     1 << stage[1]
-    for points in (16, 32, 64, 128, 256, 512, 1024)
+    for points in SIZES
     for stage in plan_stages(points) if stage[0] == "butterfly"
 })
 WIDTHS = [2 * (width + 1) for width in range(8, 25)]
@@ -30,6 +33,17 @@ PROVEN = [
     (depth, width) for depth in DEPTHS for width in WIDTHS
     if depth <= LONGEST_AT_EVERY_WIDTH or width == DEFAULT_WIDTH
 ]
+
+# The buffer for natural order has delay lines of other lengths, without the
+# extra bit. To save time, those over 127 samples (254, 255 and 511) are not
+# proven, and the others only at the default width.
+LONGEST_REORDER = 127
+REORDER_WIDTH = 32
+REORDER_DEPTHS = sorted({
+    depth for points in SIZES for depth in reorder_delays(Config(points, natural_order=True))
+    if depth <= LONGEST_REORDER
+})
+PROVEN += [(depth, REORDER_WIDTH) for depth in REORDER_DEPTHS if (depth, REORDER_WIDTH) not in PROVEN]
 
 # The bugs below are seeded in a short line. Each shows within 6 clocks.
 SHORT = 4
@@ -105,7 +119,7 @@ def test_proof_covers(tmp_path, name):
     assert can_happen(tmp_path, SITUATIONS[name])
 
 
-@pytest.mark.parametrize("depth", DEPTHS)
+@pytest.mark.parametrize("depth", sorted({*DEPTHS, *REORDER_DEPTHS}))
 def test_word_comes_due_after_exactly_depth_words(tmp_path, depth):
     """`word_ok` says nothing until a word is due, so show when that happens."""
 

@@ -49,6 +49,7 @@ def test_truncated_file_list_needs_approval():
 def test_nightly_seed_replays_the_same_run():
     assert nightly.draw(7, 20) == nightly.draw(7, 20) != nightly.draw(8, 20)
     assert {config.points for config, _ in nightly.draw(7, 7)} == set(nightly.SIZES)
+    assert {config.natural_order for config, _ in nightly.draw(7, 7)} == {False, True}
 
 
 def test_nightly_reports_a_broken_design(monkeypatch):
