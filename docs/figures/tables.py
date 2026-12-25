@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Fill in the tables of README.md that hold results.
+
+README.md marks each one with `<!-- table: NAME -->` and `<!-- end -->`. The
+numbers come from the generator and from the layout results in `data`, so after a
+change to either, `git diff` shows what README.md had out of date.
+"""
+
+import json
+import re
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+README = ROOT / "README.md"
+sys.path.insert(0, str(ROOT))
+
+from gf180fft.generate import latency, plan_stages
+from model.fft import Config
+
+
+def markdown(header, rows):
+    lines = [header, ["---"] * len(header), *rows]
+    return "".join(f"| {' | '.join(map(str, line))} |\n" for line in lines)
+
+
+def fft_layouts():
+    """Return {(points, natural order): results} of the finished layouts."""
+    layouts = {}
+    for path in (HERE / "data").glob("fft*.json"):
+        name = re.fullmatch(r"fft(\d+)(-natural)?", path.stem)
+        layouts[int(name[1]), bool(name[2])] = json.loads(path.read_text())
+    return dict(sorted(layouts.items()))
+
+
+def layouts():
+    return markdown(
+        ["Points", "Block (mm²)", "Size (mm)", "Setup slack (ns)", "Hold slack (ns)"],
+        [
+            [
+                f"{points}, natural order" if natural_order else points,
+                f"{layout['block_um2'] / 1e6:.2f}",
+                " × ".join(f"{side / 1000:.2f}" for side in layout["block_um"]),
+                *(f"{min(layout[check].values()):.2f}" for check in ("setup_ns", "hold_ns")),
+            ]
+            for (points, natural_order), layout in fft_layouts().items()
+        ],
+    )
+
+
+def sizes():
+    rows = []
+    for points in (16 << step for step in range(7)):
+        rows.append([
+            points,
+            sum(stage[0] == "rotator" for stage in plan_stages(points)),
+            latency(Config(points)),
+            latency(Config(points, natural_order=True)),
+            "clean" if (points, False) in fft_layouts() else "not yet",
+        ])
+    return markdown(["Points", "Rotators", "Latency (clocks)", "In natural order", "Layout"], rows)
+
+
+def fill():
+    text = README.read_text()
+    for table in (layouts, sizes):
+        place = rf"(?<=<!-- table: {table.__name__} -->\n).*?(?=<!-- end -->)"
+        text, count = re.subn(place, table(), text, flags=re.S)
+        if count != 1:
+            raise SystemExit(f"README.md must have one table named {table.__name__}, not {count}")
+    README.write_text(text)
+    print("Filled in the tables of README.md")
+
+
+if __name__ == "__main__":
+    fill()

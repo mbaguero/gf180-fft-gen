@@ -1,0 +1,493 @@
+#!/usr/bin/env python3
+"""Draw the figures of README.md, and fill in its tables of results.
+
+    pip install -r requirements.txt -r docs/figures/requirements.txt
+    python3 docs/figures/draw.py [NAME...]
+
+With names, this only draws those figures. Each one becomes an SVG file next to
+this script. They come from the generator, the reference model, a simulation
+with Icarus Verilog and the layout results in `data`, so none of the results are
+typed in here.
+"""
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("svg")
+
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.colors import to_rgb
+from matplotlib.patches import Circle, Rectangle
+
+HERE = Path(__file__).resolve().parent
+DATA = HERE / "data"
+sys.path[:0] = [str(HERE), str(HERE.parent.parent)]
+
+import tables
+from gf180fft.generate import BUTTERFLY_LATENCY, ROTATOR_LATENCY, generate, plan_stages, reorder_delays
+from layout_data import KINDS
+from model.fft import Config, bit_reverse, natural_order, transform
+
+WIDTH = 5  # inches, of every figure
+INK, MUTED, GRID, EMPTY = "#191919", "#666666", "#d9d9d9", "#f1f1f1"
+BLUE = "#257de0"
+
+# The stages of the 64-point pipeline. Each radix-2^2 step has a hue, and each stage in it a shade.
+STAGES = {
+    "B1": "#1757ac", "B2": "#519ced", "R1": "#b6d5f8",
+    "B3": "#b84a12", "B4": "#f47230", "R2": "#fbc3a5",
+    "B5": "#007a62", "B6": "#00b894",
+}
+# What a cell is for, in the order of the bars.
+FUNCTIONS = {
+    "delay line": ("delay lines", "#6a4ce2"),
+    "register": ("other registers", "#9a6400"),
+    "gate": ("logic gates", "#f2a600"),
+    "clock": ("clock tree", "#9e1f20"),
+    "repair": ("repair buffers", "#ec4647"),
+}
+
+plt.rcParams.update({
+    "font.family": "STIXGeneral",
+    "mathtext.fontset": "stix",
+    "font.size": 9,
+    "axes.edgecolor": MUTED,
+    "axes.linewidth": 0.6,
+    "axes.labelcolor": INK,
+    "text.color": INK,
+    "xtick.color": MUTED,
+    "ytick.color": MUTED,
+    "xtick.labelcolor": INK,
+    "ytick.labelcolor": INK,
+    "xtick.major.width": 0.6,
+    "ytick.major.width": 0.6,
+    "svg.hashsalt": "gf180fft",  # the same figure gives the same file
+})
+
+
+def canvas(height):
+    """Return axes for a diagram. They measure in inches from the lower left corner."""
+    axes = plt.figure(figsize=(WIDTH, height)).add_axes((0, 0, 1, 1), xlim=(0, WIDTH), ylim=(0, height))
+    axes.axis("off")
+    return axes
+
+
+def ink_on(fill):
+    red, green, blue = to_rgb(fill)
+    return INK if 0.3 * red + 0.59 * green + 0.11 * blue > 0.45 else "white"
+
+
+def box(axes, x, y, width, height, text="", fill="white", edge=INK, line="-", **style):
+    """Draw a box around the point (x, y), on top of any lines."""
+    corner = x - width / 2, y - height / 2
+    axes.add_patch(Rectangle(
+        corner, width, height, facecolor=fill, edgecolor=edge, linewidth=0.8, linestyle=line, zorder=4))
+    axes.text(x, y, text, ha="center", va="center_baseline", color=ink_on(fill), zorder=5, **style)
+
+
+def arrow(axes, *points, color=INK, width=0.9, head=6):
+    """Draw a line through the points, with a head at the last one."""
+    if len(points) > 2:
+        axes.plot(*zip(*points[:-1]), color=color, linewidth=width, solid_joinstyle="miter", solid_capstyle="butt")
+    axes.annotate("", points[-1], points[-2], arrowprops={
+        "arrowstyle": "-|>", "color": color, "linewidth": width, "mutation_scale": head, "shrinkA": 0, "shrinkB": 0,
+        "joinstyle": "miter",
+    })
+
+
+def label(axes, x, y, text, **style):
+    return axes.text(x, y, text, **{"ha": "center", "va": "center_baseline", "zorder": 5, **style})
+
+
+def add_legend(figure, entries):
+    """Name the colors at the bottom of a figure, from (name, color) pairs."""
+    names, colors = zip(*entries)
+    figure.legend(
+        [Rectangle((0, 0), 1, 1, facecolor=color) for color in colors], names, loc="lower center", ncols=len(names),
+        frameon=False, handlelength=0.9, handleheight=0.9, handletextpad=0.5, columnspacing=1.2, borderaxespad=0.2,
+    )
+
+
+def draw_pipeline():
+    """The stages of a 64-point FFT, one radix-2^2 step in each row."""
+    axes = canvas(4.12)
+    columns, rows = (0.98, 2.56, 4.1), (3.4, 2.08, 0.76)
+    half_width, half_height, above = 0.48, 0.2, 0.52  # of a stage, and from its middle to its delay line
+    after, before = half_width + 0.03, -half_width - 0.03  # where links start and end
+
+    def link(*points):
+        """Data and valid go one way. Ready comes back beside them, on their right."""
+        arrow(axes, *points, width=1.3, head=8)
+        points = np.array(points)
+        right = np.sign(np.diff(points, axis=0))[:, ::-1] * (1, -1)
+        beside = np.vstack([right[0], right[:-1] + right[1:], right[-1]])
+        arrow(axes, *(points + 0.11 * beside)[::-1], color=MUTED, width=0.7, head=5)
+
+    def feedback(x, y, samples, color, line="-"):
+        box(axes, x, y + above, 0.68, 0.25, f"{samples} sample{'s' * (samples > 1)}", edge=color, line=line, fontsize=8)
+        ink = INK if line == "-" else MUTED
+        arrow(axes, (x + 0.42, y + half_height), (x + 0.42, y + above), (x + 0.34, y + above), color=ink)
+        arrow(axes, (x - 0.34, y + above), (x - 0.42, y + above), (x - 0.42, y + half_height), color=ink)
+
+    for index, (stage, (name, color)) in enumerate(zip(plan_stages(64), STAGES.items())):
+        x, y = columns[index % 3], rows[index // 3]
+        if stage[0] == "butterfly":
+            kind, latency = "butterfly" + r", $\times\,{-j}$" * stage[2], BUTTERFLY_LATENCY
+            feedback(x, y, 1 << stage[1], color)
+        else:
+            kind, latency = rf"$\times\,W_{{{stage[1]}}}^{{\,nk}}$", ROTATOR_LATENCY
+            box(axes, x, y + above, 0.68, 0.25, f"{stage[1]} factors", edge=color, fontsize=8)
+            arrow(axes, (x, y + above - 0.125), (x, y + half_height))
+        box(axes, x, y, 2 * half_width, 2 * half_height, fill=color, edge=color)
+        label(axes, x, y + 0.085, name, color=ink_on(color), fontweight="bold")
+        label(axes, x, y - 0.1, kind, color=ink_on(color), fontsize=8)
+        label(axes, x, y - 0.31, f"{latency} clocks", color=MUTED, fontsize=8)
+    x, y = columns[-1], rows[-1]
+    feedback(x, y, sum(reorder_delays(Config(64, natural_order=True))), MUTED, line="--")
+    box(axes, x, y, 2 * half_width, 2 * half_height, "natural order\n(optional)", edge=MUTED, line="--", fontsize=8,
+        linespacing=1)
+
+    for y in np.array(rows) + 0.05:
+        for left, right in zip(columns, columns[1:]):
+            link((left + after, y), (right + before, y))
+    for y, below in zip(np.array(rows) + 0.05, np.array(rows[1:]) + 0.05):
+        between = y - 0.555
+        link((x + after, y), (4.9, y), (4.9, between), (0.16, between), (0.16, below), (columns[0] + before, below))
+    link((0.02, rows[0] + 0.05), (columns[0] + before, rows[0] + 0.05))
+    link((x + after, rows[-1] + 0.05), (WIDTH - 0.02, rows[-1] + 0.05))
+    label(axes, 0.02, rows[0] + 0.2, "input", ha="left")
+    label(axes, WIDTH - 0.02, rows[-1] + 0.2, "output", ha="right")
+
+    arrow(axes, (1.2, 0.12), (1.55, 0.12), width=1.3, head=8)
+    label(axes, 1.62, 0.12, "data and valid", ha="left")
+    arrow(axes, (3.15, 0.12), (2.8, 0.12), color=MUTED, width=0.7, head=5)
+    label(axes, 3.22, 0.12, "ready", ha="left")
+    return axes.figure
+
+
+def draw_signal_flow():
+    """Every addition and multiplication of a 16-point FFT, in the order of the pipeline."""
+    points, pitch, height = 16, 0.205, 3.72
+    axes = canvas(height)
+    # Where each butterfly stage starts and ends. The multipliers sit in between.
+    spans = {"B1": (0.6, 1.25), "B2": (1.72, 2.22), "B3": (3.02, 3.42), "B4": (3.86, 4.22)}
+
+    def row(n):
+        return height - 0.42 - n * pitch
+
+    def factor(x, n, text, name):
+        box(axes, x, row(n), 0.3, 0.155, text, edge=STAGES[name], fontsize=8)
+
+    half = points // 2
+    for name, (start, end) in spans.items():
+        for n in range(points):
+            partner = n ^ half
+            axes.plot((start, end), (row(n), row(n)), color=STAGES[name], linewidth=0.8)
+            axes.plot((start, end), (row(n), row(partner)), color=STAGES[name], linewidth=0.8)
+            axes.plot((start, end), (row(n), row(n)), ".", color=INK, markersize=3)
+        label(axes, (start + end) / 2, height - 0.12, name, fontweight="bold")
+        half //= 2
+    for n in range(points):
+        ends = [0.45, *(x for span in spans.values() for x in span), 4.4]
+        for start, end in zip(ends[::2], ends[1::2]):
+            axes.plot((start, end), (row(n), row(n)), color=INK, linewidth=0.6, zorder=0)
+        label(axes, 0.4, row(n), f"$x[{n}]$", ha="right")
+        label(axes, 4.45, row(n), f"$X[{bit_reverse(n, 4)}]$", ha="left")
+        # As in the reference model: every second block, in its second half.
+        if n % 16 >= 12:
+            factor(1.485, n, "$-j$", "B2")
+        if n % 4 == 3:
+            factor(3.64, n, "$-j$", "B4")
+        exponent = (0, 2, 1, 3)[n // 4] * (n % 4)
+        if exponent:
+            factor(2.62, n, f"$W^{exponent}$", "R1")
+    label(axes, 2.62, height - 0.12, "R1", fontweight="bold")
+    return axes.figure
+
+
+def draw_butterfly():
+    """What one butterfly stage does in the two halves of a block."""
+    axes = canvas(2.25)
+    delay, high, low = 1.7, 1.17, 0.77  # heights of the delay line, and of the ports
+    samples, results = STAGES["B1"], STAGES["B4"]
+
+    def register(x):
+        box(axes, x, low, 0.1, 0.27)
+        axes.plot((x - 0.05, x, x + 0.05), (low - 0.135, low - 0.075, low - 0.135), color=INK, linewidth=0.6, zorder=5)
+
+    def path(*points, color):
+        arrow(axes, *points, color=color, width=1.3, head=7)
+
+    def stage(left, title, stored, leaving):
+        """Draw a stage whose delay line gives `stored` and takes `leaving`."""
+        near, far = left + 0.62, left + 1.16
+        middle = (near + far) / 2
+        label(axes, left, 2.12, title, ha="left", fontweight="bold")
+        box(axes, middle, (high + low) / 2, far - near, 0.72)
+        path((middle - 0.33, delay), (near - 0.16, delay), (near - 0.16, high), (near, high), color=stored)
+        path((far, high), (far + 0.16, high), (far + 0.16, delay), (middle + 0.33, delay), color=leaving)
+        box(axes, middle, delay, 0.66, 0.27, "delay line")
+        path((left, low), (near, low), color=samples)
+        path((far, low), (far + 0.34, low), color=results)
+        register(far + 0.39)
+        arrow(axes, (far + 0.44, low), (far + 0.55, low), head=5)
+        box(axes, far + 0.66, low, 0.22, 0.27, r"$\frac{1}{2}$")
+        arrow(axes, (far + 0.77, low), (far + 0.88, low), head=5)
+        register(far + 0.93)
+        register(far + 1.03)
+        arrow(axes, (far + 1.08, low), (far + 1.23, low))
+        return near, far
+
+    near, far = stage(0.03, "(a) First half of a block", results, samples)
+    axes.plot((near, far), (low, high), color=samples, linewidth=1.3, zorder=5)
+    axes.plot((near, far), (high, low), color=results, linewidth=1.3, zorder=5)
+    label(axes, near - 0.45, low + 0.12, "$a$")
+    label(axes, near - 0.21, 1.51, "last", ha="right")
+    label(axes, near - 0.21, 1.36, "$a-b$", ha="right")
+    label(axes, far + 0.21, 1.44, "$a$", ha="left")
+
+    near, far = stage(2.59, "(b) Second half of the block", samples, results)
+    for start in (high, low):
+        for end in (high, low):
+            axes.plot((near, far - 0.09), (start, end), color=samples, linewidth=1.3, zorder=5)
+    for y, sign in ((high, "$-$"), (low, "$+$")):
+        axes.add_patch(Circle((far - 0.09, y), 0.08, facecolor="white", edgecolor=results, linewidth=1.3, zorder=6))
+        label(axes, far - 0.09, y, sign, fontsize=8, zorder=7)
+    box(axes, near - 0.3, low, 0.2, 0.2, "$-j$", edge=MUTED, line="--", fontsize=8)
+    label(axes, near - 0.53, low + 0.12, "$b$")
+    label(axes, near - 0.21, 1.44, "$a$", ha="right")
+    label(axes, far + 0.21, 1.44, "$a-b$", ha="left")
+    label(axes, far + 0.18, low + 0.12, "$a+b$")
+
+    for y, color, text in ((0.31, samples, "samples"), (0.1, results, "sums and differences")):
+        axes.plot((0.05, 0.3), (y, y), color=color, linewidth=1.3)
+        label(axes, 0.38, y, text, ha="left")
+    label(axes, 2.1, 0.31, r"$\frac{1}{2}$")
+    label(axes, 2.25, 0.31, "halve, round half to even, saturate", ha="left")
+    return axes.figure
+
+
+def draw_handshake():
+    """What each link between the stages does, clock by clock, when the sender and then the receiver pause."""
+    with tempfile.TemporaryDirectory() as folder:
+        sources = generate(Config(64), Path(folder) / "fft")
+        program = Path(folder) / "bench"
+        subprocess.run(["iverilog", "-g2005", "-o", program, HERE / "handshake_bench.v", *sources], check=True)
+        output = subprocess.run(["vvp", program], check=True, capture_output=True, text=True).stdout
+    clocks = re.findall(r"^([01]+) ([01]+)$", output, re.M)
+    states = {
+        "11": ("a sample moves on", BLUE),
+        "10": ("a sample waits", STAGES["B4"]),
+        "01": ("no sample", "#dcdcdc"),
+    }
+    axes = plt.figure(figsize=(WIDTH, 2.75)).add_axes((0.13, 0.235, 0.86, 0.755))
+    names = [*(f"into {name}" for name in STAGES), "output"]
+    for link in range(len(names)):
+        for state, (_, color) in states.items():
+            cells = [(clock, 1) for clock, (valid, ready) in enumerate(clocks) if valid[~link] + ready[~link] == state]
+            axes.broken_barh(cells, (link + 0.09, 0.82), facecolor=color, edgecolor="white", linewidth=0.4)
+    axes.set(xlim=(0, len(clocks)), ylim=(len(names), 0), xlabel="clock")
+    axes.set_yticks([link + 0.5 for link in range(len(names))], names)
+    axes.tick_params(axis="y", length=0)
+    axes.spines[:].set_visible(False)
+    add_legend(axes.figure, states.values())
+    return axes.figure
+
+
+def draw_accuracy():
+    """The model's signal-to-noise ratio against NumPy, for random samples at 70% of full scale."""
+    def ratio(config):
+        limit = int(0.7 * (1 << (config.width - 1)))
+        rng = np.random.default_rng(1)
+        signal = noise = 0
+        for _ in range(max(4, 4096 // config.points)):
+            samples = rng.integers(-limit, limit, (config.points, 2))
+            exact = np.fft.fft(samples @ (1, 1j)) / config.points
+            results = np.array(natural_order(transform([tuple(map(int, pair)) for pair in samples], config)))
+            signal += np.sum(np.abs(exact) ** 2)
+            noise += np.sum(np.abs(results @ (1, 1j) - exact) ** 2)
+        return 10 * np.log10(signal / noise)
+
+    axes = plt.figure(figsize=(WIDTH, 2.7)).add_axes((0.1, 0.17, 0.72, 0.8))
+    sizes = [16 << step for step in range(7)]
+    for width in (24, 20, 16, 12, 8):
+        color, thickness = (BLUE, 1.6) if width == 16 else ("#8f8f8f", 1.2)
+        ratios = [ratio(Config(points, width, width)) for points in sizes]
+        axes.plot(sizes, ratios, "o-", color=color, linewidth=thickness, markersize=4.5, markeredgecolor="white", zorder=3)
+        text = f"{width} bits" + " (default)" * (width == 16)
+        axes.annotate(text, (sizes[-1], ratios[-1]), (8, 0), textcoords="offset points", va="center")
+    axes.set_xscale("log", base=2)
+    axes.set_xticks(sizes, sizes)
+    axes.set(xlim=(14, 1100), ylim=(0, 130), xlabel="points in the transform", ylabel="signal-to-noise ratio (dB)")
+    axes.minorticks_off()
+    axes.grid(axis="y", color=GRID, linewidth=0.5)
+    axes.spines[["top", "right", "left"]].set_visible(False)
+    axes.tick_params(axis="y", length=0)
+    return axes.figure
+
+
+def read_layout(name):
+    """Return a layout's results, and the part and the kind of cell at each place on it."""
+    picture = np.rint(255 * plt.imread(DATA / f"{name}.png")).astype(int)
+    return json.loads((DATA / f"{name}.json").read_text()), picture // 16, picture % 16
+
+
+def densest(cells, height=30, width=200):
+    """Return the row and column at the middle of the window that holds the most cells."""
+    sums = np.pad(cells, ((1, 0), (1, 0))).cumsum(0).cumsum(1)
+    inside = sums[height:, width:] - sums[:-height, width:] - sums[height:, :-width] + sums[:-height, :-width]
+    row, column = np.unravel_index(inside.argmax(), inside.shape)
+    return row + height / 2, column + width / 2
+
+
+def draw_layout():
+    """Where the cells of the 64-point FFT lie, by stage and by function."""
+    results, part, kind = read_layout("fft64")
+    site, row = results["site_um"]
+    size = part.shape[1] * site, part.shape[0] * row
+    stages = np.array([to_rgb(color) for color in (EMPTY, *STAGES.values())])
+    functions = np.array([to_rgb(FUNCTIONS[kind][1] if kind in FUNCTIONS else EMPTY) for kind in KINDS])
+    figure = plt.figure(figsize=(WIDTH, 4.32))
+    panels = [figure.add_axes((left, 0.115, 0.485, 0.84)) for left in (0.005, 0.51)]
+    for axes, title, picture in zip(panels, ("(a) By stage", "(b) By function"), (stages[part], functions[kind])):
+        axes.imshow(picture, extent=(0, size[0], 0, size[1]), interpolation="none")
+        axes.set_title(title, loc="left", fontsize=9, fontweight="bold", pad=4)
+        axes.axis("off")
+        axes.autoscale(False)
+    for index, name in enumerate(STAGES, 1):
+        y, x = densest(part == index)
+        panels[0].text(x * site, size[1] - y * row, name, ha="center", va="center", fontweight="bold",
+                       bbox={"boxstyle": "round,pad=0.2", "facecolor": "white", "edgecolor": "none"})
+    panels[0].plot((0, 200), (-40, -40), color=INK, linewidth=1.5, clip_on=False, solid_capstyle="butt")
+    panels[0].text(220, -40, "200 µm", va="center")
+    add_legend(figure, FUNCTIONS.values())
+    return figure
+
+
+def draw_area():
+    """How much area each function takes in each of the finished layouts."""
+    axes = plt.figure(figsize=(WIDTH, 2.2)).add_axes((0.19, 0.3, 0.8, 0.69))
+    designs = {"fft16": "16 points", "fft32": "32 points", "fft64": "64 points", "fft64-natural": "64 points,\nnatural order"}
+    for place, name in enumerate(designs):
+        results, _, kind = read_layout(name)
+        cell = results["site_um"][0] * results["site_um"][1] / 1e6
+        left = 0
+        for function, (_, color) in FUNCTIONS.items():
+            area = np.count_nonzero(kind == KINDS.index(function)) * cell
+            axes.barh(place, area, left=left, height=0.6, color=color, edgecolor="white", linewidth=1)
+            left += area
+        axes.annotate(f"{left:.2f}", (left, place), (4, 0), textcoords="offset points", va="center")
+    axes.set_yticks(range(len(designs)), designs.values())
+    axes.invert_yaxis()
+    axes.set(xlabel="area of the cells (mm²)", xlim=(0, 1.1 * left))
+    axes.grid(axis="x", color=GRID, linewidth=0.5)
+    axes.set_axisbelow(True)
+    axes.spines[["top", "right", "bottom"]].set_visible(False)
+    axes.tick_params(length=0)
+    add_legend(axes.figure, FUNCTIONS.values())
+    return axes.figure
+
+
+def draw_checks():
+    """What a design has to pass on its way from the generator to a finished layout."""
+    axes = canvas(3.05)
+    made, tool, check = "white", "#e6e6e6", "#cce3fd"
+    first, second, third, fourth = columns = (0.62, 1.87, 3.13, 4.38)
+    half_width, half_height = 0.56, 0.26
+    top, middle, bottom = 2.72, 1.62, 0.42
+
+    def step(x, y, fill, name, *details, width=2 * half_width):
+        box(axes, x, y, width, 2 * half_height, fill=fill)
+        spread = 0.13 * len(details) / 2
+        label(axes, x, y + spread + 0.01, name, fontweight="bold")
+        for number, line in enumerate(details):
+            label(axes, x, y + spread - 0.15 - 0.13 * number, line, fontsize=8)
+
+    step(first, top, tool, "Generator", "points, width, order")
+    step(second, top, made, "Verilog", "and layout settings")
+    step(third, top, tool, "LibreLane", "synthesis to routing")
+    step(fourth, top, made, "Layout", "and its netlist")
+    step(first, middle, check, "Proofs", "handshakes and", "delay lines")
+    step(second, middle, check, "Simulation", "random data,", "gaps and stalls")
+    step(third, middle, check, "Sign-off", "timing, DRC, LVS,", "antennas, area")
+    step(fourth, middle, check, "Simulation", "of the finished", "netlist")
+    step(first, bottom, check, "NumPy", "judges the accuracy")
+    step(third, bottom, made, "Reference model", "the same integers as the hardware", width=fourth - second + 2 * half_width)
+    for left, right in zip(columns, columns[1:]):
+        arrow(axes, (left + half_width, top), (right - half_width, top))
+    for x, beside in ((second, first), (fourth, third)):
+        arrow(axes, (x, top - half_height), (x, middle + half_height))
+        arrow(axes, (x - 0.3, top - half_height), (x - 0.3, 2.17), (beside, 2.17), (beside, middle + half_height))
+        arrow(axes, (x, bottom + half_height), (x, middle - half_height))
+        label(axes, x - 0.07, (bottom + middle) / 2, "every bit equal", ha="right", fontsize=8)
+    arrow(axes, (second - half_width, bottom), (first + half_width, bottom))
+    return axes.figure
+
+
+def draw_progress():
+    """How the layout of the 64-point FFT changed from one pull request to the next."""
+    history = json.loads((DATA / "history.json").read_text())
+    figure = plt.figure(figsize=(WIDTH, 2.1))
+    panels = (
+        ("block (mm²)", lambda layout: layout["block_um2"] / 1e6, "{:.2f}", (0, 2.9), 0.325),
+        ("setup slack (ns)", lambda layout: layout["setup_ns"], "{:+.2f}", (-1.5, 1.95), 0.56),
+        ("hold slack (ns)", lambda layout: layout["hold_ns"], "{:+.2f}", (0, 0.26), 0.8),
+    )
+    for title, value, form, limits, left in panels:
+        axes = figure.add_axes((left, 0.03, 0.18, 0.83), xlim=limits, ylim=(len(history) - 0.5, -0.5))
+        axes.set_title(title, fontsize=9, pad=5)
+        for place, layout in enumerate(history):
+            number = value(layout)
+            axes.barh(place, number, height=0.55, color=BLUE if layout["clean"] else "#a8a8a8")
+            axes.annotate(form.format(number).replace("-", "\N{MINUS SIGN}"), (number, place), (3 if number > 0 else -3, 0),
+                          textcoords="offset points", va="center", ha="left" if number > 0 else "right")
+        axes.axvline(0, color=MUTED, linewidth=0.8)
+        axes.spines[:].set_visible(False)
+        axes.set_xticks([])
+        axes.set_yticks([])
+        if left == panels[0][-1]:
+            names = [f"#{layout['pull_request']}, {layout['change']}" for layout in history]
+            axes.set_yticks(range(len(history)), names)
+            axes.tick_params(length=0)
+    return figure
+
+
+FIGURES = {
+    "pipeline": draw_pipeline,
+    "signal-flow": draw_signal_flow,
+    "butterfly": draw_butterfly,
+    "handshake": draw_handshake,
+    "accuracy": draw_accuracy,
+    "checks": draw_checks,
+    "layout": draw_layout,
+    "area": draw_area,
+    "progress": draw_progress,
+}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("names", nargs="*", metavar="NAME", help=f"figures to draw: {', '.join(FIGURES)}")
+    names = parser.parse_args().names
+    unknown = [name for name in names if name not in FIGURES]
+    if unknown:
+        parser.error(f"no figure named {', '.join(unknown)}")
+    for name in names or FIGURES:
+        figure = FIGURES[name]()
+        figure.savefig(HERE / f"{name}.svg", metadata={"Date": None})
+        plt.close(figure)
+        print(f"Drew {name}.svg")
+    if not names:
+        tables.fill()
+
+
+if __name__ == "__main__":
+    main()
