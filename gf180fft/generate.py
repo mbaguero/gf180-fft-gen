@@ -13,7 +13,9 @@ from gf180fft.testbench import testbench
 from model.fft import Config, twiddle_table
 
 LIBRARY = Path(__file__).resolve().parent.parent / "rtl"
-MODULES = ("gf180fft_mul", "gf180fft_delay", "gf180fft_butterfly", "gf180fft_rotator", "gf180fft_slice")
+MODULES = (
+    "gf180fft_mul", "gf180fft_round", "gf180fft_rotator", "gf180fft_delay", "gf180fft_butterfly", "gf180fft_slice",
+)
 SRAM_MODULES = ("gf180fft_sram_delay", "gf180fft_sram")
 SRAM_STUBS = "gf180mcu_fd_ip_sram_stubs"
 INPUT_LATENCY = 1

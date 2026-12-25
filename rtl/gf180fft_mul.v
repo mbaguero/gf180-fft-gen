@@ -1,9 +1,10 @@
 // Pipelined signed multiplier.
 //
-// Clock 1 registers the operands. Clock 2 multiplies i_a by each quarter of
-// i_b. Clocks 3 and 4 add the four partial products in pairs. Splitting the
-// multiplication keeps each stage well inside a 25 ns clock at the slow
-// corner. Latency is four clocks, and new operands are accepted every clock.
+// Clock 1 registers the operands. Clock 2 multiplies each half of i_a by each
+// quarter of i_b. Clock 3 adds the four partial products of each half of i_b,
+// and clock 4 adds the two sums. Splitting the multiplication keeps carries
+// short, so each stage stays well inside a 25 ns clock at the slow corner.
+// Latency is four clocks, and new operands are accepted every clock.
 //
 // Both sides use ready/valid handshakes: a transfer happens on a clock edge
 // where valid and ready are both high. The whole pipeline waits while a product
@@ -29,22 +30,28 @@ module gf180fft_mul #(
     output reg  [A_WIDTH+B_WIDTH-1:0] o_p
 );
 
+    // The halves of i_a, the halves of i_b, and the quarters of i_b.
+    localparam A0   = A_WIDTH / 2;
+    localparam A1   = A_WIDTH - A0;
     localparam LOW  = B_WIDTH / 2;
     localparam HIGH = B_WIDTH - LOW;
-
-    // Each half of i_b is split again, into quarters 0 to 3.
-    localparam Q0 = LOW / 2;
-    localparam Q1 = LOW - Q0;
-    localparam Q2 = HIGH / 2;
-    localparam Q3 = HIGH - Q2;
+    localparam B0   = LOW / 2;
+    localparam B1   = LOW - B0;
+    localparam B2   = HIGH / 2;
+    localparam B3   = HIGH - B2;
 
     reg [2:0]              valid_q;
     reg [A_WIDTH-1:0]      a_q;
     reg [B_WIDTH-1:0]      b_q;
-    reg [A_WIDTH+Q0-1:0]   part0_q;
-    reg [A_WIDTH+Q1-1:0]   part1_q;
-    reg [A_WIDTH+Q2-1:0]   part2_q;
-    reg [A_WIDTH+Q3-1:0]   part3_q;
+    // The first digit is the half of i_a, the second one the quarter of i_b.
+    reg [A0+B0-1:0]        part00_q;
+    reg [A0+B1-1:0]        part01_q;
+    reg [A0+B2-1:0]        part02_q;
+    reg [A0+B3-1:0]        part03_q;
+    reg [A1+B0-1:0]        part10_q;
+    reg [A1+B1-1:0]        part11_q;
+    reg [A1+B2-1:0]        part12_q;
+    reg [A1+B3-1:0]        part13_q;
     reg [A_WIDTH+LOW-1:0]  low_q;
     reg [A_WIDTH+HIGH-1:0] high_q;
 
@@ -63,22 +70,29 @@ module gf180fft_mul #(
     end
 
     // Each register loads only when a valid sample arrives, so that its clock can
-    // stop otherwise. Only the top quarter of b carries a sign. The others get a
-    // leading zero.
+    // stop otherwise. Only the top half of i_a and the top quarter of i_b carry a
+    // sign. The other parts get a leading zero where they meet one of those.
     always @(posedge clk) begin
         if (step & i_valid) begin
             a_q <= i_a;
             b_q <= i_b;
         end
         if (step & valid_q[0]) begin
-            part0_q <= $signed(a_q) * $signed({1'b0, b_q[Q0-1:0]});
-            part1_q <= $signed(a_q) * $signed({1'b0, b_q[LOW-1:Q0]});
-            part2_q <= $signed(a_q) * $signed({1'b0, b_q[LOW+Q2-1:LOW]});
-            part3_q <= $signed(a_q) * $signed(b_q[B_WIDTH-1:LOW+Q2]);
+            part00_q <= a_q[A0-1:0] * b_q[B0-1:0];
+            part01_q <= a_q[A0-1:0] * b_q[LOW-1:B0];
+            part02_q <= a_q[A0-1:0] * b_q[LOW+B2-1:LOW];
+            part03_q <= $signed({1'b0, a_q[A0-1:0]}) * $signed(b_q[B_WIDTH-1:LOW+B2]);
+            part10_q <= $signed(a_q[A_WIDTH-1:A0]) * $signed({1'b0, b_q[B0-1:0]});
+            part11_q <= $signed(a_q[A_WIDTH-1:A0]) * $signed({1'b0, b_q[LOW-1:B0]});
+            part12_q <= $signed(a_q[A_WIDTH-1:A0]) * $signed({1'b0, b_q[LOW+B2-1:LOW]});
+            part13_q <= $signed(a_q[A_WIDTH-1:A0]) * $signed(b_q[B_WIDTH-1:LOW+B2]);
         end
+        // The two outer partial products don't overlap, so they are one number.
         if (step & valid_q[1]) begin
-            low_q  <= {part1_q, {Q0{1'b0}}} + {{Q1{part0_q[A_WIDTH+Q0-1]}}, part0_q};
-            high_q <= {part3_q, {Q2{1'b0}}} + {{Q3{part2_q[A_WIDTH+Q2-1]}}, part2_q};
+            low_q  <= {part11_q, part00_q} + {{A1{1'b0}}, part01_q, {B0{1'b0}}}
+                    + {{B1{part10_q[A1+B0-1]}}, part10_q, {A0{1'b0}}};
+            high_q <= {part13_q, part02_q} + {{A1{part03_q[A0+B3-1]}}, part03_q, {B2{1'b0}}}
+                    + {{B3{part12_q[A1+B2-1]}}, part12_q, {A0{1'b0}}};
         end
         if (step & valid_q[2]) o_p <= {high_q, {LOW{1'b0}}} + {{HIGH{low_q[A_WIDTH+LOW-1]}}, low_q};
     end
