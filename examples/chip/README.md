@@ -92,4 +92,4 @@ CHIP_NETLIST=build/chip/librelane/runs/local/final/nl/chip_top.nl.v PDK_ROOT=<fo
 
 The first takes the folder that `create.py` wrote. The second takes the netlist of a finished layout, and simulates it with the foundry's own models of the gates.
 
-The self-test was tried on a synthesized FFT with one stuck gate at a time. It caught 463 of 480 random faults. The other gates matter only for rare values, or not at all.
+The self-test was tried on a synthesized FFT with one stuck gate at a time. It caught 472 of 480 random faults. The other gates matter only for rare values, or not at all.

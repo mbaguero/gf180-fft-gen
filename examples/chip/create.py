@@ -63,7 +63,8 @@ def create(output):
     replace(settings / "config.yaml", "- dir::../src/chip_core.sv\n", "".join(lines))
 
     (settings / "fft.yaml").write_text(shared_settings((output / "fft64" / "config.yaml").read_text()))
-    shutil.copy(output / "fft64" / "synthesis.abc", settings)
+    for file in ("synthesis.abc", "clock_gate.v"):
+        shutil.copy(output / "fft64" / file, settings)
     shutil.copy(HERE / "config.yaml", settings / "chip.yaml")
     shutil.copy(HERE / "chip_top.sdc", settings)  # in place of the template's
 
