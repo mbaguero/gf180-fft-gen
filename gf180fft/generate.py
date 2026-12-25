@@ -381,15 +381,20 @@ SYNTH_KEEP_HIERARCHY_MODULES:
 RUN_POST_GRT_DESIGN_REPAIR: true
 RUN_POST_GRT_RESIZER_TIMING: true
 
-# Delay cells must not be used as ordinary buffers. The other gates switch too
-# slowly for the slew target below even with one small load, so each repair
-# would add another buffer behind them without fixing anything.
+# Delay cells must not be used as ordinary buffers. The other gates are the
+# library's weakest. Behind less than 160 um of wire they switch too slowly, so
+# one small detour of the router can break the limit.
 EXTRA_EXCLUDED_CELLS:
 - gf180mcu_fd_sc_mcu7t5v0__dly*
 - gf180mcu_fd_sc_mcu7t5v0__oai33_*
 - gf180mcu_fd_sc_mcu7t5v0__oai32_1
+- gf180mcu_fd_sc_mcu7t5v0__oai31_1
 - gf180mcu_fd_sc_mcu7t5v0__oai222_1
 - gf180mcu_fd_sc_mcu7t5v0__aoi222_1
+- gf180mcu_fd_sc_mcu7t5v0__aoi221_1
+- gf180mcu_fd_sc_mcu7t5v0__aoi211_1
+- gf180mcu_fd_sc_mcu7t5v0__nor4_1
+- gf180mcu_fd_sc_mcu7t5v0__nor3_1
 
 # Clock buffers may drive larger loads than other cells, as {name}.sdc says. So
 # the tree needs few of them, and the clock arrives sooner.
