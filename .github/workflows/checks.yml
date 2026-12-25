@@ -28,66 +28,14 @@ jobs:
       - run: python3 -m pytest -n auto
 
   layout:
-    name: Layout of ${{ matrix.design }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - design: multiplier
-            folder: layout/multiplier
-          - design: fft64
-            folder: build/fft64
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    env:
-      PDK_ROOT: ${{ github.workspace }}/.pdk
-      RUN: ${{ matrix.folder }}/runs/ci
-    steps:
-      - uses: actions/checkout@v6
-      - name: Install tools
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q iverilog verilator
-          pip install -r requirements.txt librelane==3.1.0
-      - name: Generate the FFT
-        if: matrix.design == 'fft64'
-        run: python3 -m gf180fft --points 64 --output build/fft64
-      - name: Build the layout
-        run: |
-          start=$SECONDS
-          python3 -m librelane --docker-no-tty --dockerized --pdk-root "$PDK_ROOT" --pdk gf180mcuD \
-            --run-tag ci ${{ matrix.folder }}/config.yaml
-          echo "Layout run time: $((SECONDS - start)) seconds on $(nproc) cores" >> "$GITHUB_STEP_SUMMARY"
-      - name: Show timing
-        if: always()
-        run: |
-          cat "$RUN"/*-openroad-stapostpnr/summary.rpt
-          head -120 "$RUN"/*-openroad-stapostpnr/max_ss_125C_4v50/max.rpt
-          sed -n '/-violators/,/unannotated/p' "$RUN"/*-openroad-stapostpnr/max_ss_125C_4v50/checks.rpt | head -60
-      - name: Check the layout
-        run: |
-          set -o pipefail
-          python3 scripts/check_layout.py "$RUN/final/metrics.json" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Simulate the finished netlist
-        run: |
-          # LibreLane downloads the process files but doesn't link gf180mcuD
-          # into PDK_ROOT, so point at the one version it downloaded.
-          export PDK_ROOT=$(ls -d "$PDK_ROOT"/ciel/gf180mcu/versions/*)
-          netlist=$(ls "$RUN"/final/nl/*.nl.v)
-          if [ "${{ matrix.design }}" = fft64 ]; then
-            FFT_NETLIST=$netlist python3 -m pytest tests/test_netlist.py -k finished
-          else
-            GL_NETLIST=$netlist python3 -m pytest tests/test_multiplier.py -k gate_level
-          fi
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: ${{ matrix.design }}-layout
-          retention-days: 14
-          path: |
-            ${{ matrix.folder }}/runs/ci/final/
-            ${{ matrix.folder }}/runs/ci/*.log
-            ${{ matrix.folder }}/runs/ci/**/*.rpt
+    name: Layout
+    uses: ./.github/workflows/layout.yml
+    with:
+      designs: >-
+        [
+          {"name": "multiplier"},
+          {"name": "fft64", "options": "--points 64"}
+        ]
 
   layouts:
     name: Layout, 5 V foundry cells

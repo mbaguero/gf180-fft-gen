@@ -251,6 +251,8 @@ meta:
     +Checker.KLayoutDRC: Checker.KLayoutAntenna
     # Timing repair resizes gates, which can slow the nets that drive them.
     +OpenROAD.ResizerTimingPostGRT: OpenROAD.RepairDesignPostGRT
+    # The first antenna repair is lost when the steps above choose new routes.
+    -OpenROAD.DetailedRouting: OpenROAD.RepairAntennasPostGRT
 
 DESIGN_NAME: {name}
 VERILOG_FILES:
@@ -272,9 +274,15 @@ SYNTH_CLOCKGATE_MIN_WIDTH: 8
 RUN_POST_GRT_DESIGN_REPAIR: true
 RUN_POST_GRT_RESIZER_TIMING: true
 
-# Delay cells must not be used as ordinary buffers.
+# Delay cells must not be used as ordinary buffers. The other gates switch too
+# slowly for the slew target below even with one small load, so each repair
+# would add another buffer behind them without fixing anything.
 EXTRA_EXCLUDED_CELLS:
 - gf180mcu_fd_sc_mcu7t5v0__dly*
+- gf180mcu_fd_sc_mcu7t5v0__oai33_*
+- gf180mcu_fd_sc_mcu7t5v0__oai32_1
+- gf180mcu_fd_sc_mcu7t5v0__oai222_1
+- gf180mcu_fd_sc_mcu7t5v0__aoi222_1
 
 # Keep the clock tree's nets under the 0.2 pF limit in the process files.
 CTS_MAX_CAP: 0.15
@@ -301,6 +309,9 @@ GRT_DESIGN_REPAIR_MAX_CAP_PCT: 30
 # 0.8 ns more. Aim for 1 ns of slack so that every corner still passes.
 PL_RESIZER_SETUP_SLACK_MARGIN: 1
 GRT_RESIZER_SETUP_SLACK_MARGIN: 1
+# The same goes for hold, where they cost less than 0.1 ns.
+PL_RESIZER_HOLD_SLACK_MARGIN: 0.2
+GRT_RESIZER_HOLD_SLACK_MARGIN: 0.2
 
 # Each round adds antenna diodes and reroutes, which can expose another net.
 # The rounds stop early once none is left. The default of 3 was too few.

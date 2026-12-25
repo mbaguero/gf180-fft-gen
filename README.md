@@ -2,7 +2,7 @@
 
 A generator for streaming FFTs on GlobalFoundries' open 180 nm process, GF180MCU.
 
-It writes synthesizable Verilog for forward and inverse transforms from 16 to 1024 points, taking one complex sample per clock. Generated designs match a bit-exact reference model in simulation. The 64-point, 16-bit FFT has a clean layout of 1.57 mm² at 40 MHz with the foundry's 5 V cells. Other sizes, and designs with SRAM, have not been through layout, and nothing has been fabricated.
+It writes synthesizable Verilog for forward and inverse transforms from 16 to 1024 points, taking one complex sample per clock. Generated designs match a bit-exact reference model in simulation. The 64-point, 16-bit FFT has a clean layout at 40 MHz with the foundry's 5 V cells: 1.57 mm², or 1.81 mm² with results in natural order. Other sizes, and designs with SRAM, have no clean layout yet, and nothing has been fabricated.
 
 ## Generate an FFT
 
@@ -53,7 +53,6 @@ With `--natural-order`, one more stage reorders the results, using the same hand
 - `o_first` still marks the first result of each frame, which is result 0 in both orders.
 - The added stage holds (√N − 1)² samples when N is an even power of two, and (√(2N) − 1)(√(N/2) − 1) otherwise. That is 49 samples for 64 points and 961 for 1024. Results leave that many samples later, plus one clock.
 - It also holds back the end of the stream, so N zeros no longer flush the final frame. Send N − 1 zeros plus that many more. Two frames of zeros are always enough, and keep the input aligned if more frames follow.
-- The added stage has not been through layout.
 
 ### SRAM
 
@@ -98,7 +97,7 @@ A generated FFT comes with its own `config.yaml`, so it builds the same way. [Th
 
 Every pull request runs lint, simulation, layout and a simulation of the finished netlist. Changes to the checks themselves also need the owner's approval.
 
-Each night, a longer run tests random sizes and widths. To replay one, use the seed it printed:
+Each night, a longer run tests random sizes and widths, and lays out the 64-point FFT with natural order. To replay the random tests, use the seed they printed:
 
 ```
 python3 scripts/nightly.py --seed 123 --count 42

@@ -1,0 +1,83 @@
+name: Layout
+
+# Builds layouts with LibreLane, checks them and simulates the finished
+# netlists. Checks and Nightly call this. Start it by hand to try a design.
+on:
+  workflow_call:
+    inputs: &inputs
+      designs:
+        description: >-
+          JSON list of designs. One with "options" is an FFT that the generator
+          writes with them. One without is a folder in layout.
+        type: string
+        default: '[{"name": "fft64", "options": "--points 64"}]'
+      minutes:
+        description: Time limit for each layout
+        type: number
+        default: 120
+  workflow_dispatch:
+    inputs: *inputs
+
+permissions:
+  contents: read
+
+jobs:
+  layout:
+    name: Layout of ${{ matrix.design.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        design: ${{ fromJSON(inputs.designs) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.minutes }}
+    env:
+      PDK_ROOT: ${{ github.workspace }}/.pdk
+      OPTIONS: ${{ matrix.design.options }}
+      FOLDER: ${{ matrix.design.options && 'build' || 'layout' }}/${{ matrix.design.name }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q iverilog verilator
+          pip install -r requirements.txt librelane==3.1.0
+      - name: Generate the FFT
+        if: matrix.design.options
+        run: python3 -m gf180fft $OPTIONS --output "$FOLDER"
+      - name: Build the layout
+        run: |
+          start=$SECONDS
+          python3 -m librelane --docker-no-tty --dockerized --pdk-root "$PDK_ROOT" --pdk gf180mcuD \
+            --run-tag ci "$FOLDER/config.yaml"
+          echo "Layout run time: $((SECONDS - start)) seconds on $(nproc) cores" >> "$GITHUB_STEP_SUMMARY"
+      - name: Show timing
+        if: always()
+        run: |
+          cat "$FOLDER"/runs/ci/*-openroad-stapostpnr/summary.rpt
+          cd "$FOLDER"/runs/ci/*-openroad-stapostpnr/max_ss_125C_4v50
+          head -120 max.rpt
+          sed -n '/-violators/,/unannotated/p' checks.rpt | head -60
+      - name: Check the layout
+        run: |
+          set -o pipefail
+          python3 scripts/check_layout.py "$FOLDER/runs/ci/final/metrics.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Simulate the finished netlist
+        run: |
+          # LibreLane downloads the process files but doesn't link gf180mcuD
+          # into PDK_ROOT, so point at the one version it downloaded.
+          export PDK_ROOT=$(ls -d "$PDK_ROOT"/ciel/gf180mcu/versions/*)
+          netlist=$(ls "$FOLDER"/runs/ci/final/nl/*.nl.v)
+          if [ -n "$OPTIONS" ]; then
+            FFT_FOLDER=$FOLDER FFT_NETLIST=$netlist python3 -m pytest tests/test_netlist.py -k finished
+          else
+            GL_NETLIST=$netlist python3 -m pytest tests/test_multiplier.py -k gate_level
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ matrix.design.name }}-layout
+          retention-days: 14
+          path: |
+            ${{ env.FOLDER }}/runs/ci/final/
+            ${{ env.FOLDER }}/runs/ci/*.log
+            ${{ env.FOLDER }}/runs/ci/**/*.rpt
