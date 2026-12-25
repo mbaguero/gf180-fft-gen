@@ -1,0 +1,62 @@
+[
+  {
+    "change": "first try",
+    "pull_request": 5,
+    "job": "https://github.com/mbaguero/gf180-fft-gen/actions/runs/51422943535/job/158896218347",
+    "commit": "041d31df2efb28d543d813c3d73efce8415140c9",
+    "finished": "2026-12-23T20:39:09Z",
+    "clean": false,
+    "block_um2": 2069960,
+    "cells_um2": 1079130,
+    "setup_ns": -0.7225,
+    "hold_ns": 0.1007
+  },
+  {
+    "change": "clean",
+    "pull_request": 5,
+    "job": "https://github.com/mbaguero/gf180-fft-gen/actions/runs/51452357360/job/158996730068",
+    "commit": "beef1688a9127e78ba0959287a8f4d080c4b3cf6",
+    "finished": "2026-12-23T23:12:31Z",
+    "clean": true,
+    "block_um2": 2069960,
+    "cells_um2": 1077600,
+    "setup_ns": 0.31956,
+    "hold_ns": 0.07146
+  },
+  {
+    "change": "clock gating",
+    "pull_request": 8,
+    "job": "https://github.com/mbaguero/gf180-fft-gen/actions/runs/51480791374/job/159092576802",
+    "commit": "422e7c7939e3e4e2337bdf01ac3d1f05f06ab8fe",
+    "finished": "2026-12-24T02:08:08Z",
+    "clean": true,
+    "block_um2": 1569400,
+    "cells_um2": 963311,
+    "setup_ns": 0.14987,
+    "hold_ns": 0.02761
+  },
+  {
+    "change": "more hold margin",
+    "pull_request": 18,
+    "job": "https://github.com/mbaguero/gf180-fft-gen/actions/runs/51694419829/job/159800686825",
+    "commit": "41b1ed285b62664e7f73230d74a368b2c282b193",
+    "finished": "2026-12-25T01:23:14Z",
+    "clean": true,
+    "block_um2": 1569400,
+    "cells_um2": 986920,
+    "setup_ns": 0.3205,
+    "hold_ns": 0.09173
+  },
+  {
+    "change": "real wire values",
+    "pull_request": 19,
+    "job": "https://github.com/mbaguero/gf180-fft-gen/actions/runs/51708381403/job/159846319124",
+    "commit": "1537a64174d6d42370b631b07416d5d960c01bd6",
+    "finished": "2026-12-25T03:15:54Z",
+    "clean": true,
+    "block_um2": 1569400,
+    "cells_um2": 1002860,
+    "setup_ns": 1.23088,
+    "hold_ns": 0.16061
+  }
+]
