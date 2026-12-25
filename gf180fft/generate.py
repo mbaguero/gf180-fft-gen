@@ -251,6 +251,8 @@ meta:
     +Checker.KLayoutDRC: Checker.KLayoutAntenna
     # Timing repair resizes gates, which can slow the nets that drive them.
     +OpenROAD.ResizerTimingPostGRT: OpenROAD.RepairDesignPostGRT
+    # The first antenna repair is lost when the steps above choose new routes.
+    -OpenROAD.DetailedRouting: OpenROAD.RepairAntennasPostGRT
 
 DESIGN_NAME: {name}
 VERILOG_FILES:
@@ -272,12 +274,15 @@ SYNTH_CLOCKGATE_MIN_WIDTH: 8
 RUN_POST_GRT_DESIGN_REPAIR: true
 RUN_POST_GRT_RESIZER_TIMING: true
 
-# Delay cells must not be used as ordinary buffers. The oai33 gates switch too
+# Delay cells must not be used as ordinary buffers. The other gates switch too
 # slowly for the slew target below even with one small load, so each repair
 # would add another buffer behind them without fixing anything.
 EXTRA_EXCLUDED_CELLS:
 - gf180mcu_fd_sc_mcu7t5v0__dly*
 - gf180mcu_fd_sc_mcu7t5v0__oai33_*
+- gf180mcu_fd_sc_mcu7t5v0__oai32_1
+- gf180mcu_fd_sc_mcu7t5v0__oai222_1
+- gf180mcu_fd_sc_mcu7t5v0__aoi222_1
 
 # Keep the clock tree's nets under the 0.2 pF limit in the process files.
 CTS_MAX_CAP: 0.15
