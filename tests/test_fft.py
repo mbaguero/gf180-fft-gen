@@ -28,6 +28,12 @@ CONFIGS = [
 # Each entry is (name, file, text in that file, replacement). Every one must be
 # caught by the 64-point tests. Bugs in the reorder buffer run in natural order.
 SEEDED_BUGS = [
+    ("input_never_stops_sender", "fft64", "i_ready = ~in_valid | ready[0]", "i_ready = 1'b1"),
+    ("input_at_half_speed", "fft64", "i_ready = ~in_valid | ready[0]", "i_ready = ~in_valid"),
+    ("input_ignores_gaps", "fft64", "in_valid <= i_valid", "in_valid <= 1'b1"),
+    ("input_forgets_waiting_sample", "fft64", "if (i_ready) begin", "begin"),
+    # This register clears at power-up, but not at a later reset.
+    ("input_survives_reset", "fft64", "if (rst) in_valid <= 1'b0", "if (rst) in_valid <= in_valid === 1'b1"),
     ("turn_by_plus_j", "gf180fft_butterfly", "add(a_im, b_im, turn)", "add(a_im, b_im, ~turn)"),
     ("no_turn", "gf180fft_butterfly", "(ROTATE != 0) && count[COUNT_WIDTH-1]", "1'b0"),
     ("round_half_up", "gf180fft_butterfly", "x[0] & x[1] & ~(", "x[0] & ~("),

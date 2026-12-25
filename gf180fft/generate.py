@@ -13,6 +13,7 @@ LIBRARY = Path(__file__).resolve().parent.parent / "rtl"
 MODULES = ("gf180fft_mul", "gf180fft_delay", "gf180fft_butterfly", "gf180fft_rotator", "gf180fft_slice")
 SRAM_MODULES = ("gf180fft_sram_delay", "gf180fft_sram")
 SRAM_STUBS = "gf180mcu_fd_ip_sram_stubs"
+INPUT_LATENCY = 1
 BUTTERFLY_LATENCY = 2
 ROTATOR_LATENCY = 6
 REORDER_LATENCY = 1
@@ -57,7 +58,7 @@ def latency(config):
     registers = sum(
         BUTTERFLY_LATENCY if stage[0] == "butterfly" else ROTATOR_LATENCY for stage in plan_stages(config.points)
     )
-    return config.points - 1 + registers + reorder_latency(config)
+    return config.points - 1 + INPUT_LATENCY + registers + reorder_latency(config)
 
 
 def delay_lines(config, sram):
@@ -212,10 +213,26 @@ module {name} (
     wire [{width - 1}:0] re [0:{last}];
     wire [{width - 1}:0] im [0:{last}];
 
-    assign valid[0] = i_valid;
-    assign i_ready = ready[0];
-    assign re[0] = i_{first};
-    assign im[0] = i_{second};
+    // Samples go into a register first. In a layout the inputs need buffers that
+    // delay them until after the clock edge, and the long carry chains of the
+    // first stage leave no time for those.
+    reg in_valid;
+    reg [{width - 1}:0] in_re, in_im;
+
+    assign i_ready = ~in_valid | ready[0];
+    assign valid[0] = in_valid;
+    assign re[0] = in_re;
+    assign im[0] = in_im;
+
+    always @(posedge clk) begin
+        if (rst) in_valid <= 1'b0;
+        else if (i_ready) in_valid <= i_valid;
+    end
+
+    always @(posedge clk) if (i_ready) begin
+        in_re <= i_{first};
+        in_im <= i_{second};
+    end
 
 {chr(10).join(body)}
     reg [{bits - 1}:0] count;

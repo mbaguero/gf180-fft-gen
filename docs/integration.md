@@ -10,15 +10,15 @@ The tests hold the FFT to what this page says about its behavior, and they run t
 | --- | --- | --- | --- |
 | `clk` | input | Clock. Everything happens on its rising edge | |
 | `rst` | input | Reset, active high, in step with the clock | no, gates come first |
-| `i_valid` | input | `i_re` and `i_im` hold a sample | no, gates come first |
-| `i_ready` | output | The FFT can take a sample | yes, then a gate |
-| `i_re`, `i_im` | input | Real and imaginary part of the sample | no, an adder comes first |
+| `i_valid` | input | `i_re` and `i_im` hold a sample | yes, after a gate |
+| `i_ready` | output | The FFT can take a sample | yes, then gates |
+| `i_re`, `i_im` | input | Real and imaginary part of the sample | yes |
 | `o_valid` | output | `o_re` and `o_im` hold a result | yes |
 | `o_ready` | input | You can take a result | no, gates come first |
 | `o_first` | output | This result is the first of its frame | yes, then gates |
 | `o_re`, `o_im` | output | Real and imaginary part of the result | yes |
 
-Samples and results are two's complement numbers with `--width` bits in each part. No output depends on an input in the same clock, so you can chain blocks like this without making a loop of gates. With [SRAM](../README.md#sram), `i_valid`, `i_re` and `i_im` also reach pins of the macros before any register.
+Samples and results are two's complement numbers with `--width` bits in each part. No output depends on an input in the same clock, so you can chain blocks like this without making a loop of gates.
 
 ## Handshakes
 
@@ -48,7 +48,7 @@ The first sample after reset starts a frame, and every N samples make one. No po
 This is how frames pass through a 64-point FFT when neither side pauses:
 
 ```
-clock      0               64    87        128   151       192   215
+clock      0               64    88        128   152       192   216
            |               |     |         |     |         |     |
 samples    [--- frame 1 --][--- frame 2 --][---- zeros ---]
 results                          [--- frame 1 --][--- frame 2 --]
@@ -58,8 +58,8 @@ The latency is the number of clocks from the first sample of a frame going in to
 
 | Points | 16 | 32 | 64 | 128 | 256 | 512 | 1024 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Latency | 29 | 53 | 87 | 159 | 289 | 553 | 1067 |
-| Latency with `--natural-order` | 39 | 75 | 137 | 265 | 515 | 1019 | 2029 |
+| Latency | 30 | 54 | 88 | 160 | 290 | 554 | 1068 |
+| Latency with `--natural-order` | 40 | 76 | 138 | 266 | 516 | 1020 | 2030 |
 
 ## Flush the last frame
 
@@ -79,7 +79,7 @@ New samples push the results out. Once a frame is in, only its first result leav
 
 [examples/fft_autoflush.v](../examples/fft_autoflush.v) follows all of these rules. It wraps a 64-point FFT and has the same ports, plus one that says which frequency each result belongs to. When the sender pauses after a frame, it flushes the FFT in the second way, so the last results come out by themselves. It also takes its reset from a pin.
 
-A flush keeps the sender waiting for one clock more than the latency, so for 88 clocks here, and for longer if the receiver pauses.
+A flush keeps the sender waiting for one clock more than the latency, so for 89 clocks here, and for longer if the receiver pauses.
 
 Its first comment says what to change for another FFT. To check the result:
 

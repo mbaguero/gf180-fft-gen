@@ -99,21 +99,27 @@ def test_ports(tmp_path):
     config = Config(64)
     files = generate(config, tmp_path)
     ports = re.findall(r"^    (input|output) +wire (?:\[(\d+):0\] )?(\w+)", files[0].read_text(), re.MULTILINE)
-    listed, registers = [], []
+    listed, inputs, registers = [], [], []
     for names, direction, _, registered in table("Port")[1]:
         names = re.findall(r"\w+", names)
         listed += [(direction, name) for name in names]
-        if direction == "output" and registered == "yes":
-            registers += names
+        if registered == "yes":
+            (inputs if direction == "input" else registers).extend(names)
     assert listed == [(direction, name) for direction, _, name in ports]
     assert f"At 16 bits it has {sum(int(top or 0) + 1 for _, top, _ in ports)} of them" in GUIDE.read_text()
     # Walk back from the outputs, and stop at flip-flops. No input may turn up,
-    # and no cell at all behind the ports that the table calls registers.
-    outputs = f"{' '.join(f'o:{name}*' for name in registers)}{' %u' * (len(registers) - 1)}"
+    # and no cell at all behind the ports that the table calls registers. Walk
+    # forward from the inputs that it calls registers, too. Only the multiplexer
+    # that lets a register hold its value may turn up there.
+    def ports_named(kind, names):
+        return f"{' '.join(f'{kind}:{name}*' for name in names)}{' %u' * (len(names) - 1)}"
+
     script = (
         f"read_verilog {' '.join(f'rtl/{file.name}' for file in files)}; hierarchy -top fft64; proc; flatten; "
         "opt_clean; check -assert; splitnets -ports; "
-        f"select -assert-none o:* %ci*:-$dff i:* %i; select -assert-none {outputs} %ci*:-$dff c:* %i"
+        "select -assert-none o:* %ci*:-$dff i:* %i; "
+        f"select -assert-none {ports_named('o', registers)} %ci*:-$dff c:* %i; "
+        f"select -assert-none {ports_named('i', inputs)} %co*:-$dff c:* %i t:$dff %d t:$mux %d"
     )
     subprocess.run(["yowasp-yosys", "-q", "-p", script], cwd=tmp_path, check=True)
 
