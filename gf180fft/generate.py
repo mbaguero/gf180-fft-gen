@@ -295,21 +295,41 @@ CTS_CLK_BUFFERS:
 CTS_SINK_BUFFER_MAX_CAP_DERATE_PCT: 40
 CTS_SINK_CLUSTERING_SIZE: 10
 CTS_SINK_CLUSTERING_MAX_DIAMETER: 260
-# Split the long wire from the clock pin to the root buffer.
-CTS_CLK_MAX_WIRE_LENGTH: 650
+# Split long wires, such as the one from the clock pin to the root buffer. On
+# longer ones, a buffer with several branches can exceed the limit too.
+CTS_CLK_MAX_WIRE_LENGTH: 450
 
-# Repair slew and capacitance to well inside their limits. The extracted wires
-# of the slowest corner turn out worse than the estimates used for the repair.
+# Repair slew and capacitance to well inside their limits, because the antenna
+# diodes and new routes that come after the repair add to both.
 DESIGN_REPAIR_MAX_SLEW_PCT: 30
 DESIGN_REPAIR_MAX_CAP_PCT: 30
 GRT_DESIGN_REPAIR_MAX_SLEW_PCT: 35
 GRT_DESIGN_REPAIR_MAX_CAP_PCT: 30
 
-# Timing repair sees typical wires, and the slowest extracted wires cost up to
-# 0.8 ns more. Aim for 1 ns of slack so that every corner still passes.
-PL_RESIZER_SETUP_SLACK_MARGIN: 1
-GRT_RESIZER_SETUP_SLACK_MARGIN: 1
-# The same goes for hold, where they cost less than 0.1 ns.
+# The process files give every corner the resistance and capacitance of the
+# fastest wires, so repair would miss what the slowest ones cost. These are the
+# values in the extraction rules of each corner, in ohm and pF per um.
+LAYERS_RC:
+  "nom_*":
+    Metal2: {{res: 0.3250, cap: 1.54e-4}}
+    Metal3: {{res: 0.3250, cap: 1.56e-4}}
+    Metal4: {{res: 0.3250, cap: 1.53e-4}}
+    Metal5: {{res: 0.0932, cap: 1.59e-4}}
+  "max_*":
+    Metal2: {{res: 0.5162, cap: 1.78e-4}}
+    Metal3: {{res: 0.5162, cap: 1.80e-4}}
+    Metal4: {{res: 0.5162, cap: 1.75e-4}}
+    Metal5: {{res: 0.1615, cap: 1.79e-4}}
+  "min_*":
+    Metal2: {{res: 0.2256, cap: 1.36e-4}}
+    Metal3: {{res: 0.2256, cap: 1.37e-4}}
+    Metal4: {{res: 0.2256, cap: 1.35e-4}}
+    Metal5: {{res: 0.0586, cap: 1.42e-4}}
+
+# Aim for some slack in every corner, because the routed wires differ a little
+# from the estimates used for the repair.
+PL_RESIZER_SETUP_SLACK_MARGIN: 0.5
+GRT_RESIZER_SETUP_SLACK_MARGIN: 0.5
 PL_RESIZER_HOLD_SLACK_MARGIN: 0.2
 GRT_RESIZER_HOLD_SLACK_MARGIN: 0.2
 
