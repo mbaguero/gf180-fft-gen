@@ -78,6 +78,18 @@ docker run --rm -v "$PWD/build/chip/librelane/runs/local/final/gds:/data" ghcr.i
   python3 precheck.py --input /data/chip_top.gds --top chip_top --slot 0p5x0p5 --cob --dir /data
 ```
 
+### With a finished FFT
+
+The chip above is a single layout, with the FFT's logic in it. The FFT can also be a finished block that is laid out first. That takes longer in total, but the block stays the same however often the rest of the chip changes. Lay out the FFT, and then name the folder with the result:
+
+```
+python3 -m gf180fft --points 64 --output build/fft64
+python3 -m librelane --dockerized --pdk gf180mcuD --run-tag local build/fft64/config.yaml
+python3 examples/chip/create.py --block build/fft64/runs/local/final --output build/chip
+```
+
+The other commands stay the same. This chip has the same pins and gives the same signature. Its layout is also clean and passes the precheck.
+
 ## Tests
 
 The tests use the chip through its pins and hold it to what this page says. They compare its results with the FFT's reference model, with random gaps and stalls on both sides, and confirm that each of 23 deliberately broken copies is caught.
@@ -90,6 +102,6 @@ CHIP_NETLIST=build/chip/librelane/runs/local/final/nl/chip_top.nl.v PDK_ROOT=<fo
   python3 -m pytest tests/test_chip.py -k finished
 ```
 
-The first takes the folder that `create.py` wrote. The second takes the netlist of a finished layout, and simulates it with the foundry's own models of the gates.
+The first takes the folder that `create.py` wrote, without a finished FFT. The second takes the netlist of a finished layout, and simulates it with the foundry's own models of the gates. With a finished FFT, also name `build/chip/fft64/final/nl/fft64.nl.v`, after a space and inside quotes.
 
 The self-test was tried on a synthesized FFT with one stuck gate at a time. It caught 472 of 480 random faults. The other gates matter only for rare values, or not at all.

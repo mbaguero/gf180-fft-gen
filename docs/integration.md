@@ -209,7 +209,7 @@ The [example chip](../examples/chip/README.md) does this. Its core is one layout
 
 ### As a finished block in a chip
 
-This project hasn't tried this yet. What follows comes from LibreLane's guides to [macros](https://github.com/librelane/librelane/blob/3.1.0/docs/source/usage/using_macros.md) and [power grids](https://github.com/librelane/librelane/blob/3.1.0/docs/source/usage/pdn.md). The [wafer.space template](https://github.com/wafer-space/gf180mcu-project-template) shows a whole chip with macros in it.
+The [example chip](../examples/chip/README.md#with-a-finished-fft) can take the FFT this way too. Its layout is clean, and it passes wafer.space's precheck. For the general case, see LibreLane's guides to [macros](https://github.com/librelane/librelane/blob/3.1.0/docs/source/usage/using_macros.md) and [power grids](https://github.com/librelane/librelane/blob/3.1.0/docs/source/usage/pdn.md).
 
 1. **Add the block to the chip's settings**, with its files, its place and its power. The block leaves Metal5 free, so the chip's own straps and wires can cross it there. Only an FFT with SRAM uses that layer itself.
 
@@ -224,11 +224,20 @@ This project hasn't tried this yet. What follows comes from LibreLane's guides t
          "nom_*": [dir::fft64/final/spef/nom/fft64.nom.spef]
          "min_*": [dir::fft64/final/spef/min/fft64.min.spef]
          "max_*": [dir::fft64/final/spef/max/fft64.max.spef]
+       lib:
+         "nom_tt_025C_5v00": [dir::fft64/final/lib/nom_tt_025C_5v00/fft64__nom_tt_025C_5v00.lib]
+         # and so on for the other eight corners
        instances:
-         u_core.u_fft: {location: [500, 500], orientation: N}
+         u_core.u_fft: {location: [500.08, 500.08], orientation: N}
    PDN_MACRO_CONNECTIONS: ["u_core.u_fft VDD VSS VDD VSS"]
    ```
 
-2. **Check the timing of the whole chip, above all hold at the FFT's inputs.** The block expects them to change 5 ns after the clock edge, but a flip-flop next to it changes much sooner. LibreLane finds such errors only if it has `nl` and `spef`, or `lib`. Otherwise it treats the block as a black box.
+   Move the block by multiples of 0.56 µm, so that its pins stay on the routing tracks.
 
-3. **Keep the FFT's signals inside the chip.** At 16 bits it has 71 of them, more than the template has pads for. The [example chip](../examples/chip/README.md) sends every sample in two halves instead.
+2. **Give LibreLane both the timing models and the netlist.** Timing repair uses `lib`, and the last check uses `nl` and `spef`. Without them, LibreLane treats the block as a black box and checks no path to or from it.
+
+3. **Ask for more hold margin than usual.** The timing models are a little off. In the example chip, the last check found up to 0.3 ns less slack than the repair had aimed for. So the chip asks for 0.4 ns (`PL_RESIZER_HOLD_SLACK_MARGIN` and `GRT_RESIZER_HOLD_SLACK_MARGIN`).
+
+4. **Hide the block's own clock delay if your outputs are late.** The timing models say how late the FFT's registers get the clock, up to 7 ns. LibreLane then holds back the clock of all other registers by about as much, and those in front of the output pins lose that time. The example chip sets this delay to zero in its copy of the models. [`create.py`](../examples/chip/create.py) shows how. The last check uses the netlist, so it still sees the real delay.
+
+5. **Keep the FFT's signals inside the chip.** At 16 bits it has 71 of them, more than wafer.space's template has pads for. The example chip sends every sample in two halves instead.
