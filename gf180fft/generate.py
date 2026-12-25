@@ -354,7 +354,7 @@ CTS_SINK_BUFFER_MAX_CAP_DERATE_PCT: 40
 DESIGN_REPAIR_MAX_SLEW_PCT: 30
 DESIGN_REPAIR_MAX_CAP_PCT: 30
 GRT_DESIGN_REPAIR_MAX_SLEW_PCT: 35
-GRT_DESIGN_REPAIR_MAX_CAP_PCT: 30
+GRT_DESIGN_REPAIR_MAX_CAP_PCT: 40
 
 # The process files give every corner the resistance and capacitance of the
 # fastest wires, so repair would miss what the slowest ones cost. These are the
