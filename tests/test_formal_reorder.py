@@ -2,15 +2,17 @@
 
 `formal/reorder_proof.v` says what must hold. The SAT solver inside Yosys proves
 it by induction, so it holds for any number of clocks and any pattern of valid,
-ready, data and reset. The Verilog is read as it is.
+ready, data and reset. The Verilog is read as it is, but for the delay lines.
+`formal/delay_model.v` stands in for them, and `test_formal_delay.py` and
+`test_formal_latch_delay.py` prove the real ones.
 """
 
 import pytest
 import test_formal
-from test_formal import ROOT, run_solver
+from test_formal import ROOT, SLICE, run_solver
 
 REORDER = ROOT / "rtl" / "gf180fft_reorder.v"
-PARTS = [ROOT / "rtl" / f"gf180fft_{name}.v" for name in ("delay", "enable", "slice")]
+PARTS = [ROOT / "formal" / "delay_model.v", SLICE]
 PROPERTIES = ("offers_ok", "accepts_ok", "result_ok", "inside_ok")
 
 # Each entry is (name, property that must fail, text in the stage, replacement).

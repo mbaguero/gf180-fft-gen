@@ -1,8 +1,9 @@
-"""Prove that the delay line returns each word after exactly DEPTH accepted words.
+"""Prove that a shift register returns each word after exactly DEPTH accepted words.
 
 `formal/delay_proof.v` says what the delay line must do. The proof is by
 induction, like the one in `test_formal.py`, so it holds for any number of
 clocks, any data and any pattern of `en`. The delay line's file is read as it is.
+`test_formal_latch_delay.py` does the same for delay lines made of latches.
 """
 
 import pytest
@@ -12,7 +13,7 @@ from model.fft import Config
 from test_formal import ROOT, run_solver
 
 DELAY = ROOT / "rtl" / "gf180fft_delay.v"
-ENABLE = ROOT / "rtl" / "gf180fft_enable.v"
+PARTS = [ROOT / "rtl" / f"gf180fft_{name}.v" for name in ("enable", "latch_delay", "clock_gate")]
 PROPERTIES = ("word_ok", "slot_ok")
 
 SIZES = (16, 32, 64, 128, 256, 512, 1024)
@@ -52,7 +53,7 @@ GROUP = "WORDS_PER_GATE = 64"
 
 # Each entry is (name, depth, text in the delay line, replacement).
 OUTPUT = "assign o_data = words[WIDTH*(DEPTH+1)-1 -: WIDTH];"
-WORDS = "words = {shift, i_data};"
+WORDS = "words  = {shift, i_data};"
 MOVE = "if (part_en) shift["
 SEEDED_BUGS = [
     ("one_early", SHORT, OUTPUT, "assign o_data = words[WIDTH*DEPTH-1 -: WIDTH];"),
@@ -96,7 +97,7 @@ SITUATIONS = {
 
 
 def solve(folder, options, source=None, depth=SHORT, width=DEFAULT_WIDTH, prepare="memory; simplemap; opt_clean;"):
-    source = (source or DELAY.read_text()) + ENABLE.read_text()
+    source = "".join([source or DELAY.read_text(), *(part.read_text() for part in PARTS)])
     # Plain gates make the longest proofs about three times as fast.
     return run_solver(folder, DELAY, {"WIDTH": width, "DEPTH": depth}, options, source=source, prepare=prepare)
 

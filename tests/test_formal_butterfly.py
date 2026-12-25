@@ -2,13 +2,15 @@
 
 `formal/butterfly_proof.v` says what must hold. The solver goes through every
 input of the first clocks, with any pattern of valid, ready and reset. The
-Verilog is read as it is.
+Verilog is read as it is, but for the delay line, which `formal/delay_model.v`
+stands in for.
 
 - Stages that delay by one sample are proven for every sample at every width.
 - The order of the results is also proven for stages that delay by two samples.
   Those samples have 3 bits in each part, which makes the proof much faster.
 
-`test_formal_delay.py` proves the longer delay lines on their own.
+`test_formal_delay.py` and `test_formal_latch_delay.py` prove the delay lines of
+every length on their own.
 """
 
 import pytest
@@ -16,8 +18,7 @@ import test_formal
 from test_formal import ROOT, SLICE, run_solver
 
 BUTTERFLY = ROOT / "rtl" / "gf180fft_butterfly.v"
-DELAY = ROOT / "rtl" / "gf180fft_delay.v"
-ENABLE = ROOT / "rtl" / "gf180fft_enable.v"
+DELAY = ROOT / "formal" / "delay_model.v"
 PROPERTIES = ("offers_ok", "accepts_ok", "value_ok")
 
 ONE_SAMPLE = {"WIDTH": 16, "LOG2_DEPTH": 0, "ROTATE": 1}
@@ -75,7 +76,7 @@ SITUATIONS = {
 
 
 def solve(folder, options, butterfly=None, **values):
-    others = "".join(file.read_text() for file in (DELAY, ENABLE, SLICE))
+    others = "".join(file.read_text() for file in (DELAY, SLICE))
     source = (butterfly or BUTTERFLY.read_text()) + others
     return run_solver(folder, BUTTERFLY, values, options, source=source, prepare="opt; wreduce; share; opt -full;")
 

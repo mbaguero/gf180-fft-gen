@@ -22,8 +22,8 @@ module sram_delay_bench;
     gf180fft_sram_delay #(.WIDTH(WIDTH), .DEPTH(DEPTH)) u_sram (
         .clk(clk), .rst(rst), .en(en), .i_data(i_data), .o_data(o_data)
     );
-    gf180fft_delay #(.WIDTH(WIDTH), .DEPTH(DEPTH)) u_flip_flops (
-        .clk(clk), .en(en), .i_data(i_data), .o_data(expected)
+    gf180fft_delay #(.WIDTH(WIDTH), .DEPTH(DEPTH), .LATCHES(0)) u_flip_flops (
+        .clk(clk), .rst(rst), .en(en), .i_data(i_data), .o_data(expected)
     );
 
     // Inputs keep one style for a random stretch of up to 1024 clocks.

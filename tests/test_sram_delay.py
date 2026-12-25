@@ -97,7 +97,8 @@ def run_bench(bench, folder, parameters, design=(), arguments=(), macros=None):
 
 
 def run_delay(folder, depth, width, clocks, sram_delay=SRAM_DELAY, sram=SRAM, macros=None):
-    design = [sram_delay, sram, ROOT / "rtl" / "gf180fft_delay.v", ROOT / "rtl" / "gf180fft_enable.v"]
+    others = [ROOT / "rtl" / f"gf180fft_{name}.v" for name in ("delay", "enable", "latch_delay", "clock_gate")]
+    design = [sram_delay, sram, *others]
     # The seed only has to be fixed. This one differs between sizes.
     return run_bench(
         "sram_delay_bench", folder, {"DEPTH": depth, "WIDTH": width, "CLOCKS": clocks}, design, [f"+seed={depth * width}"],

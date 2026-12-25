@@ -1,4 +1,4 @@
-"""Choose SRAM for long delay lines, and write what a design with SRAM needs.
+"""Choose what holds each delay line, and write what a design with SRAM needs.
 
 The macros are the foundry's own, for 5 V. `rtl/gf180fft_sram_delay.v` says how
 a delay line uses them.
@@ -9,16 +9,22 @@ import re
 from textwrap import indent
 from typing import NamedTuple
 
+from gf180fft.latches import SHORTEST as SHORTEST_IN_LATCHES
+from gf180fft.latches import lanes_and_stages
+
 # Sizes in um. The macros hold 64, 128 or 256 words of 8 bits.
 MACRO_WIDTH = 431.86
 MACRO_HEIGHTS = {64: 232.88, 128: 268.88, 256: 340.88}
 MACRO_GAP = 20  # LibreLane keeps 10 um around each macro free of cells
 FLIP_FLOP = 63.66  # um2, the foundry's smallest
+LATCH = 43.9  # um2, the foundry's smallest
 CELL_DENSITY = 0.6  # share of the area that cells fill
 SHORTEST, LONGEST = 4, 515  # samples that gf180fft_sram_delay can hold
 
 
-def check_option(sram):
+def check_options(sram, latches):
+    if latches not in ("auto", "off"):
+        raise ValueError("latches must be auto or off")
     if sram not in ("auto", "off") and not (isinstance(sram, int) and sram >= SHORTEST):
         raise ValueError(f"sram must be auto, off or a number of samples from {SHORTEST}")
 
@@ -28,8 +34,8 @@ def macros_needed(samples, bits):
     return math.ceil(2 * bits / 8), min(words for words in MACRO_HEIGHTS if words >= samples // 2 - 1)
 
 
-def takes_less_area(samples, bits):
-    """Say whether a delay line for `samples` words of `bits` bits takes less area in SRAM than in flip-flops.
+def sram_takes_less_area(samples, bits, otherwise):
+    """Say whether a delay line for `samples` words of `bits` bits takes less area in SRAM than in latches or flip-flops.
 
     The SRAM delay line needs flip-flops too: for four samples, or five if the
     length is odd, for the address and for three bits of state. Logic, clock
@@ -38,21 +44,32 @@ def takes_less_area(samples, bits):
     number, words = macros_needed(samples, bits)
     macros = number * (MACRO_WIDTH + MACRO_GAP) * (MACRO_HEIGHTS[words] + MACRO_GAP)
     flip_flops = (4 + samples % 2) * bits + math.log2(words) + 3
-    return macros + flip_flops * FLIP_FLOP / CELL_DENSITY < samples * bits * FLIP_FLOP / CELL_DENSITY
+    if otherwise == "latches":
+        lanes, stages = lanes_and_stages(samples)
+        cells = (lanes * stages * LATCH + 2 * FLIP_FLOP) * bits
+    else:
+        cells = samples * bits * FLIP_FLOP
+    return macros + flip_flops * FLIP_FLOP / CELL_DENSITY < cells / CELL_DENSITY
 
 
-def in_sram(samples, bits, sram):
-    """Apply the `sram` option to one delay line. A number puts every line of at least that length into SRAM."""
+def choose_storage(samples, bits, sram, latches):
+    """Return what holds a delay line: "sram", "latches" or "flip-flops".
+
+    `sram` is "auto", "off", or a number that puts every line of at least that
+    length into SRAM. `latches` is "auto" or "off".
+    """
+    otherwise = "latches" if latches == "auto" and samples >= SHORTEST_IN_LATCHES else "flip-flops"
     if sram == "off" or not SHORTEST <= samples <= LONGEST:
-        return False
-    return takes_less_area(samples, bits) if sram == "auto" else samples >= sram
+        return otherwise
+    in_sram = sram_takes_less_area(samples, bits, otherwise) if sram == "auto" else samples >= sram
+    return "sram" if in_sram else otherwise
 
 
 class DelayLine(NamedTuple):
     name: str  # what an SRAM delay line is called in the flattened design
     samples: int
     bits: int
-    in_sram: bool
+    storage: str
 
 
 def macro_name(words):
@@ -63,7 +80,7 @@ def macro_instances(lines):
     """Return {words: [names of the macros of that size]} for these delay lines."""
     instances = {}
     for line in lines:
-        if line.in_sram:
+        if line.storage == "sram":
             number, words = macros_needed(line.samples, line.bits)
             names = [f"{line.name}.u_memory.g_macro[{index}].g_{words}.u_sram" for index in range(number)]
             instances.setdefault(words, []).extend(names)
@@ -85,15 +102,16 @@ def edit(text, old, new):
 
 
 def delay_in_sram(text):
-    """Turn the only gf180fft_delay in the text into a gf180fft_sram_delay, which also needs a reset."""
+    """Turn the only gf180fft_delay in the text into a gf180fft_sram_delay."""
     text = edit(text, "gf180fft_delay #(", "gf180fft_sram_delay #(")
-    clock = re.search(r" +\.clk   \(clk\),\n", text)[0]
-    return edit(text, clock, clock + clock.replace("clk", "rst"))
+    text = edit(text, re.search(r",\n +\.LATCHES\(LATCHES\)", text)[0], "")
+    return edit(edit(text, ".WIDTH  (", ".WIDTH("), ".DEPTH  (", ".DEPTH(")
 
 
 def sram_butterfly(text):
     """Write gf180fft_sram_butterfly from the text of gf180fft_butterfly."""
     text = edit(text, "module gf180fft_butterfly #(", "module gf180fft_sram_butterfly #(")
+    text = edit(text, re.search(r",\n +parameter LATCHES .*", text)[0], "")
     return f"""\
 // Generated by gf180fft from gf180fft_butterfly.v, with the delay line in SRAM.
 // Do not edit.
@@ -104,15 +122,15 @@ def sram_butterfly(text):
 def sram_reorder(text):
     """Write gf180fft_sram_reorder from the text of gf180fft_reorder."""
     text = edit(text, "module gf180fft_reorder #(", "module gf180fft_sram_reorder #(")
-    text = edit(text, "    parameter LOG2_POINTS = 6\n", """\
+    text = edit(text, "    parameter LOG2_POINTS = 6,\n", """\
     parameter LOG2_POINTS = 6,
-    parameter SRAM_SWAPS  = 1 // delay lines in SRAM, longest first
+    parameter SRAM_SWAPS  = 1, // delay lines in SRAM, longest first
 """)
     delay = re.search(r"^ +gf180fft_delay #\(.*?^ +\);\n", text, re.S | re.M)[0]
     text = edit(text, delay, f"""\
             if (swap < SRAM_SWAPS) begin : g_sram
 {indent(delay_in_sram(delay), "    ")}\
-            end else begin : g_flip_flops
+            end else begin : g_cells
 {indent(delay, "    ")}\
             end
 """)

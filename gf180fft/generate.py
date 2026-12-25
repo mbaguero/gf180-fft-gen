@@ -6,15 +6,19 @@ from pathlib import Path
 
 from gf180fft.accuracy import signal_to_noise_db
 from gf180fft.area import ASPECT_RATIO, UTILIZATION, block_size
+from gf180fft.latches import CLOCK_GATE
+from gf180fft.latches import CONSTRAINTS as LATCH_CONSTRAINTS
+from gf180fft.latches import SETTINGS as LATCH_SETTINGS
 from gf180fft.library import RTL, Config, twiddle_table
 from gf180fft.sram import (
-    POWER_GRID, DelayLine, check_option, in_sram, macro_instances, macro_name, macro_settings, sram_butterfly, sram_reorder,
+    POWER_GRID, DelayLine, check_options, choose_storage, macro_instances, macro_name, macro_settings, sram_butterfly,
+    sram_reorder,
 )
 from gf180fft.testbench import testbench
 
 MODULES = (
-    "gf180fft_mul", "gf180fft_round", "gf180fft_rotator", "gf180fft_delay", "gf180fft_enable", "gf180fft_butterfly",
-    "gf180fft_slice",
+    "gf180fft_mul", "gf180fft_round", "gf180fft_rotator", "gf180fft_delay", "gf180fft_enable", "gf180fft_latch_delay",
+    "gf180fft_clock_gate", "gf180fft_butterfly", "gf180fft_slice",
 )
 SRAM_MODULES = ("gf180fft_sram_delay", "gf180fft_sram")
 SRAM_STUBS = "gf180mcu_fd_ip_sram_stubs"
@@ -65,7 +69,7 @@ def latency(config):
     return config.points - 1 + INPUT_LATENCY + registers + reorder_latency(config)
 
 
-def delay_lines(config, sram):
+def delay_lines(config, sram="auto", latches="auto"):
     """Return the delay lines of the butterfly stages, and those that put results in natural order."""
     stages = plan_stages(config.points)
     bits = 2 * config.width
@@ -78,7 +82,7 @@ def delay_lines(config, sram):
         for swap, samples in enumerate(reorder_delays(config))
     ]
     return [
-        [DelayLine(name, samples, bits, in_sram(samples, bits, sram)) for name, samples in lines]
+        [DelayLine(name, samples, bits, choose_storage(samples, bits, sram, latches)) for name, samples in lines]
         for lines in (in_stages, in_reorder)
     ]
 
@@ -88,19 +92,16 @@ def cost(config, stage_lines, reorder_lines):
 
     The counts leave out the twiddle tables and other registers.
     """
-    def storage(lines):
-        return ["sram" if line.in_sram else "flip-flops" for line in lines]
-
     macros = macro_instances(stage_lines + reorder_lines)
     width, height = block_size(config, stage_lines + reorder_lines, macros)
     return {
         "estimated_area_mm2": round(width * height / 1e6, 2),
         "complex_multipliers": sum(stage[0] == "rotator" for stage in plan_stages(config.points)),
         "stage_delay_samples": [line.samples for line in stage_lines],
-        "stage_delay_storage": storage(stage_lines),
+        "stage_delay_storage": [line.storage for line in stage_lines],
         "delay_bits": sum(line.samples * line.bits for line in stage_lines),
         "reorder_delay_samples": [line.samples for line in reorder_lines],
-        "reorder_delay_storage": storage(reorder_lines),
+        "reorder_delay_storage": [line.storage for line in reorder_lines],
         "reorder_bits": sum(line.samples * line.bits for line in reorder_lines),
         "reorder_latency_clocks": reorder_latency(config),
         "sram_macros": {macro_name(words): len(names) for words, names in macros.items()},
@@ -133,7 +134,7 @@ def twiddle_module(name, size, config):
     return "\n".join(lines) + "\n"
 
 
-def generated_modules(config, stage_lines, reorder_lines):
+def generated_modules(config, stage_lines, reorder_lines, latches):
     """Return {module name: Verilog} for the top level, its twiddle tables and the stages with SRAM."""
     name = module_name(config)
     width, bits = config.width, config.stages
@@ -143,8 +144,9 @@ def generated_modules(config, stage_lines, reorder_lines):
     first, second = ("im", "re") if config.inverse else ("re", "im")
     body, modules = [], {}
     stages = plan_stages(config.points, config.natural_order)
-    lines_in_sram = {line.name for line in stage_lines if line.in_sram}
-    swaps_in_sram = sum(line.in_sram for line in reorder_lines)
+    lines_in_sram = {line.name for line in stage_lines if line.storage == "sram"}
+    swaps_in_sram = sum(line.storage == "sram" for line in reorder_lines)
+    no_latches = [("LATCHES", 0)] if latches == "off" else []
     for index, stage in enumerate(stages):
         ports = [
             ("clk", "clk"), ("rst", "rst"),
@@ -156,9 +158,11 @@ def generated_modules(config, stage_lines, reorder_lines):
             if f"u_stage{index}.u_delay" in lines_in_sram:
                 module = "gf180fft_sram_butterfly"
                 modules[module] = sram_butterfly((RTL / "gf180fft_butterfly.v").read_text())
+            else:
+                parameters += no_latches
         elif stage[0] == "reorder":
             module = "gf180fft_reorder"
-            parameters = [("WIDTH", width), ("LOG2_POINTS", stage[1])]
+            parameters = [("WIDTH", width), ("LOG2_POINTS", stage[1]), *no_latches]
             if swaps_in_sram:
                 module = "gf180fft_sram_reorder"
                 modules[module] = sram_reorder((RTL / "gf180fft_reorder.v").read_text())
@@ -265,7 +269,7 @@ endmodule
 
 CONSTRAINTS = """\
 # Timing constraints, for the layout and for signoff. They are LibreLane's own,
-# with two changes.
+# with the changes below.
 source $::env(SCRIPTS_DIR)/base.sdc
 
 # LibreLane takes the load on the outputs from OUTPUT_CAP_LOAD, which has to suit
@@ -320,7 +324,7 @@ stime -p
 """
 
 
-def layout_config(config, clock_mhz, modules, macros):
+def layout_config(config, clock_mhz, modules, macros, latches):
     name = module_name(config)
     sources = "\n".join(f"- dir::rtl/{module}.v" for module in modules)
     # The straps over SRAM macros need the top metal.
@@ -384,6 +388,7 @@ SYNTH_CLOCKGATE_POSEDGE_ICG: gf180mcu_fd_sc_mcu7t5v0__icgtp_4/E/CLK/Q
 # a gate is much deeper than the others.
 SYNTH_KEEP_HIERARCHY_MODULES:
 - gf180fft_enable
+{LATCH_SETTINGS if latches else ""}\
 RUN_POST_GRT_DESIGN_REPAIR: true
 RUN_POST_GRT_RESIZER_TIMING: true
 
@@ -468,26 +473,30 @@ DRT_ANTENNA_REPAIR_ITERS: 2
     return settings + macro_settings(macros, ASPECT_RATIO) if macros else settings
 
 
-def generate(config: Config, output, clock_mhz=40.0, sram="auto"):
+def generate(config: Config, output, clock_mhz=40.0, sram="auto", latches="auto"):
     """Write the design to `output`, which must not hold files already. Return its Verilog files.
 
     `sram` says which delay lines go into the foundry's SRAM macros: "auto" for
     those that take less area there, "off" for none, or a number for those of at
     least that many samples. Such a design also needs the macros. The returned
     files leave them out, and `stubs` holds a stand-in.
+
+    `latches` is "auto" to make other long delay lines of latches, or "off" to
+    make them of flip-flops, which take more area.
     """
     if clock_mhz <= 0:
         raise ValueError("the clock must be faster than 0 MHz")
-    check_option(sram)
+    check_options(sram, latches)
     output = Path(output)
     if output.exists() and any(output.iterdir()):
         raise ValueError(f"{output} is not empty")
     rtl = output / "rtl"
     rtl.mkdir(parents=True)
     name = module_name(config)
-    stage_lines, reorder_lines = delay_lines(config, sram)
+    stage_lines, reorder_lines = delay_lines(config, sram, latches)
     macros = macro_instances(stage_lines + reorder_lines)
-    generated = generated_modules(config, stage_lines, reorder_lines)
+    has_latches = any(line.storage == "latches" for line in stage_lines + reorder_lines)
+    generated = generated_modules(config, stage_lines, reorder_lines, latches)
     for module, text in generated.items():
         (rtl / f"{module}.v").write_text(text)
     library = [*MODULES]
@@ -501,9 +510,11 @@ def generate(config: Config, output, clock_mhz=40.0, sram="auto"):
     for module in library:
         shutil.copy(RTL / f"{module}.v", rtl)
     modules = [*generated, *library]
-    (output / "config.yaml").write_text(layout_config(config, clock_mhz, modules, macros))
-    (output / f"{name}.sdc").write_text(CONSTRAINTS)
+    (output / "config.yaml").write_text(layout_config(config, clock_mhz, modules, macros, has_latches))
+    (output / f"{name}.sdc").write_text(CONSTRAINTS + (LATCH_CONSTRAINTS if has_latches else ""))
     (output / "synthesis.abc").write_text(synthesis_script(clock_mhz))
+    if has_latches:
+        (output / "clock_gate.v").write_text(CLOCK_GATE)
     (output / "test").mkdir()
     held = config.points - 1 + sum(reorder_delays(config))
     for file, text in testbench(config, name, held, bool(macros)).items():

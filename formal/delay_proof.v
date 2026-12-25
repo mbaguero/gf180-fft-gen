@@ -1,4 +1,5 @@
-// What `gf180fft_delay` must do, written so that a solver can prove it.
+// What `gf180fft_delay` must do as a shift register, written so that a solver can
+// prove it. `latch_delay_proof.v` is for the lines made of latches.
 //
 // The solver chooses every input and the state at power-up, with no assumptions.
 // It must show that both `*_ok` outputs are never low:
@@ -13,8 +14,8 @@
 //   `word_ok`, because induction needs to know where the word is. It is proven
 //   too, never assumed.
 //
-// There is no reset. Nothing is promised about the output before DEPTH words
-// have been accepted.
+// A shift register needs no reset, and one makes no difference. Nothing is
+// promised about the output before DEPTH words have been accepted.
 `default_nettype none
 
 module delay_proof #(
@@ -22,6 +23,7 @@ module delay_proof #(
     parameter DEPTH = 4
 ) (
     input  wire             clk,
+    input  wire             rst,
     input  wire             en,
     input  wire [WIDTH-1:0] i_data,
     input  wire             mark,
@@ -32,10 +34,12 @@ module delay_proof #(
     wire [WIDTH-1:0] o_data;
 
     gf180fft_delay #(
-        .WIDTH(WIDTH),
-        .DEPTH(DEPTH)
+        .WIDTH  (WIDTH),
+        .DEPTH  (DEPTH),
+        .LATCHES(0)
     ) u_delay (
         .clk   (clk),
+        .rst   (rst),
         .en    (en),
         .i_data(i_data),
         .o_data(o_data)
@@ -62,13 +66,13 @@ module delay_proof #(
     // `hierconn` makes Yosys connect this wire to the register of that name
     // inside `u_delay`. Without a match the solver could choose its value, so
     // the proof would fail.
-    (* hierconn *) wire [WIDTH*DEPTH-1:0] \u_delay.shift ;
+    (* hierconn *) wire [WIDTH*DEPTH-1:0] \u_delay.g_registers.shift ;
     wire [WIDTH-1:0] slots [0:DEPTH-1];
 
     genvar slot;
     generate
         for (slot = 0; slot < DEPTH; slot = slot + 1) begin : g_slot
-            assign slots[slot] = \u_delay.shift [WIDTH*slot +: WIDTH];
+            assign slots[slot] = \u_delay.g_registers.shift [WIDTH*slot +: WIDTH];
         end
     endgenerate
 
