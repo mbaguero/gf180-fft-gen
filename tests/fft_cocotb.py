@@ -9,7 +9,7 @@ import random
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import FallingEdge, Timer
+from cocotb.triggers import FallingEdge, RisingEdge, Timer
 
 from gf180fft.generate import latency, plan_stages, reorder_delays
 from model.fft import Config, transform
@@ -51,13 +51,15 @@ async def start(dut):
     await reset(dut)
 
 
-async def reset(dut):
+async def reset(dut, clocks=1):
+    """Hold reset over some rising edges. One is enough, and a sample that is offered meanwhile must not get in."""
     dut.rst.value = 1
-    dut.i_valid.value = 0
-    dut.i_re.value = 0
-    dut.i_im.value = 0
+    dut.i_valid.value = 1
+    dut.i_re.value = TOP
+    dut.i_im.value = TOP
     dut.o_ready.value = 0
-    for _ in range(10):
+    for _ in range(clocks):
+        await RisingEdge(dut.clk)
         await FallingEdge(dut.clk)
     dut.rst.value = 0
     waiting.clear()
@@ -113,15 +115,19 @@ async def check(dut, frames, gap=lambda: False, stall=lambda: False):
     expected = len(frames) * CONFIG.points + 1
     sent = 0
     offered = False
+    stalled = False
     patience = 20 * (len(samples) + latency(CONFIG))
     while sent < len(samples) or len(outputs) < expected:
         patience -= 1
         assert patience > 0, f"stuck after {sent} inputs and {len(outputs)} outputs"
         # An offered sample must stay offered until the design takes it.
         offered = sent < len(samples) and (offered or not gap())
-        if await clock(dut, samples[sent] if offered else None, outputs, not stall()):
+        ready = not stall()
+        stalled = stalled or not ready
+        if await clock(dut, samples[sent] if offered else None, outputs, ready):
             sent += 1
             offered = False
+        assert stalled or not offered, "the input paused, but the receiver never did"
     for _ in range(2 * latency(CONFIG)):
         await clock(dut, None, outputs)
     assert len(outputs) == expected
@@ -222,15 +228,36 @@ async def long_stall(dut):
 
 
 @cocotb.test()
+async def frames_of_zeros(dut):
+    """One frame of zeros, or two in natural order, pushes out the frame before it and keeps the input aligned."""
+    rng = random.Random(SEED + 7)
+    zeros = [[(0, 0)] * CONFIG.points] * (2 if CONFIG.natural_order else 1)
+    await start(dut)
+    outputs, want = [], []
+    for _ in range(3):
+        needed = len(want) + CONFIG.points
+        for frame in [random_frame(rng), *zeros]:
+            want += transform(frame, CONFIG)
+            for sample in frame:
+                assert await clock(dut, sample, outputs)
+        for _ in range(latency(CONFIG)):
+            await clock(dut, None, outputs)
+        assert needed <= len(outputs) < len(want)
+    assert outputs == want[: len(outputs)]
+
+
+@cocotb.test()
 async def reset_in_mid_frame(dut):
     rng = random.Random(SEED + 2)
     await start(dut)
-    ignored = []
-    # The receiver stops partway through, so the reset also clears stalled data.
-    for number, sample in enumerate((random_frame(rng) * 3)[: CONFIG.points * 3 - 5]):
-        await clock(dut, sample, ignored, ready=number < CONFIG.points * 2)
-    await reset(dut)
-    await check(dut, [random_frame(rng) for _ in range(2)])
+    for clocks in (1, 10):
+        ignored = []
+        # The receiver stops partway through, so the reset also clears stalled data.
+        for number, sample in enumerate((random_frame(rng) * 3)[: CONFIG.points * 3 - 5]):
+            await clock(dut, sample, ignored, ready=number < CONFIG.points * 2)
+        await reset(dut, clocks)
+        await check(dut, [random_frame(rng) for _ in range(2)])
+        await reset(dut)
 
 
 @cocotb.test()
@@ -238,8 +265,6 @@ async def latency_and_throughput(dut):
     """With no gaps or stalls, output starts on time and neither side ever pauses."""
     rng = random.Random(SEED + 3)
     await start(dut)
-    # The design raises i_ready one clock after reset ends.
-    await clock(dut, None, [])
     seen, outputs = [], []
     for sample in random_frame(rng) * 3:
         seen.append(int(dut.o_valid.value))

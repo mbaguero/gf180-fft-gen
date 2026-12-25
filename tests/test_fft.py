@@ -10,7 +10,7 @@ from gf180fft.generate import generate, module_name
 from model.fft import Config
 from simulation import simulate, stand_ins
 
-TEST_COUNT = 10
+TEST_COUNT = 11
 CONFIGS = [
     Config(16),
     Config(32),
@@ -42,6 +42,8 @@ SEEDED_BUGS = [
     ("never_stops_sender", "gf180fft_slice", "i_ready <= ~next_full", "i_ready <= 1'b1"),
     ("half_speed", "gf180fft_slice", "i_ready <= ~next_full", "i_ready <= ~next_full & ~take"),
     ("forgets_spare", "gf180fft_slice", "full ? spare : i_data", "i_data"),
+    ("reset_needs_two_clocks", "gf180fft_slice", "            o_valid <= 1'b0;", "            o_valid <= o_valid & full;"),
+    ("reset_lets_a_sample_in", "gf180fft_butterfly", "if (rst) raw_valid <= 1'b0", "if (rst) raw_valid <= i_valid"),
     ("repeats_data", "gf180fft_slice", "~step & (full | take)", "full ? ~step : take"),
     ("rotator_never_waits", "gf180fft_rotator", "~sum_valid | clamp_ready", "1'b1"),
     ("twiddle_ignores_stalls", "gf180fft_rotator", "if (i_valid & i_ready) o_index", "if (i_valid) o_index"),
