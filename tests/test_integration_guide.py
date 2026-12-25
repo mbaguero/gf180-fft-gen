@@ -155,7 +155,7 @@ def test_folder(tmp_path):
         for file in generate(config, folder, sram=sram):
             if file.name.startswith("gf180fft_"):
                 assert shared.setdefault(file.name, file.read_text()) == file.read_text()
-        folders.append({path.name for path in folder.iterdir()})
+        folders.append({path.name.replace(module_name(config), "fft64") for path in folder.iterdir()})
     rows = table("File")[1]
     assert folders[-1] == {name.strip("`/") for name, _ in rows}
     assert folders[0] == {name.strip("`/") for name, use in rows if "Only with" not in use}
@@ -167,8 +167,13 @@ def test_layout_settings(tmp_path):
     generate(Config(64), tmp_path / "design")
     settings = (tmp_path / "design" / "config.yaml").read_text()
     assert "CLOCK_PERIOD: 25 " in settings
-    names = [name.strip("`") for _, _, name in table("Assumption")[1]]
-    for name in [*names, "PNR_SDC_FILE", "SIGNOFF_SDC_FILE", "PDN_MULTILAYER", "RT_MAX_LAYER"]:
+    constraints = (tmp_path / "design" / "fft64.sdc").read_text()
+    for _, value, name in table("Assumption")[1]:
+        if name == "`set_load` in `fft64.sdc`":
+            assert f"set_load {value.split()[0]} [all_outputs]" in constraints
+        else:
+            assert name.strip("`") not in settings
+    for name in ("PDN_MULTILAYER", "RT_MAX_LAYER"):
         assert name in text
         assert name not in settings
     workflows = "".join(path.read_text() for path in (ROOT / ".github" / "workflows").glob("*.yml"))

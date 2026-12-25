@@ -99,11 +99,11 @@ When LibreLane lays out the FFT as a block of its own, it has to assume how fast
 | Clock uncertainty | 0.25 ns | `CLOCK_UNCERTAINTY_CONSTRAINT` |
 | Margin on every delay inside | 5%, both ways | `TIME_DERATING_CONSTRAINT` |
 | Cell that drives each input | `gf180mcu_fd_sc_mcu7t5v0__inv_1` | `SYNTH_DRIVING_CELL` |
-| Load on each output | 0.073 pF | `OUTPUT_CAP_LOAD` |
+| Load on each output | 0.073 pF | `set_load` in `fft64.sdc` |
 
 At 40 MHz, this leaves your logic 5 ns before each input and 5 ns after each output. The first includes the delay of the flip-flop that the signal comes from, which is 1.4 to 2.8 ns in the slowest corner, depending on the load. The second includes the setup time of the flip-flop that it goes to. So connect the ports to registers, with no more than a gate or two in between.
 
-If your logic needs more time, raise `IO_DELAY_CONSTRAINT`, or name your own constraints in `PNR_SDC_FILE` and `SIGNOFF_SDC_FILE`. The FFT then has less time for itself. Only the defaults have been through layout.
+If your logic needs more time, raise `IO_DELAY_CONSTRAINT` or change the constraints in `fft64.sdc`. The FFT then has less time for itself. Only the defaults have been through layout.
 
 If you lay out the FFT together with your logic, these values apply to the pins of your design, and not to the FFT's ports.
 
@@ -116,6 +116,7 @@ If you lay out the FFT together with your logic, these values apply to the pins 
 | `rtl/` | The Verilog, for simulation and synthesis |
 | `summary.json` | The latency, the scaling and what the design costs. No tool needs it |
 | `config.yaml` | LibreLane settings that lay out the FFT as a block of its own. Its comments give the reasons |
+| `fft64.sdc` | The timing constraints. `config.yaml` points to it |
 | `pdn.tcl` | Only with [SRAM](../README.md#sram): the power straps over the macros. `config.yaml` points to it |
 | `stubs/` | Only with SRAM: stand-ins for the macros, for lint, simulation and synthesis. A layout doesn't use them |
 
@@ -149,7 +150,7 @@ The last command says whether the layout is clean: timing in every corner, desig
 
 ### Together with your logic
 
-This project hasn't tried this yet. Start from a copy of `config.yaml`. Set `DESIGN_NAME` to your top module, add your files to `VERILOG_FILES`, and check `CLOCK_PORT` and `CLOCK_PERIOD`. The other settings were tuned for an FFT alone, so they may not suit your design. With SRAM, also put the FFT's instance name in front of each name under `instances`, as in `u_fft.u_stage0.u_delay`.
+This project hasn't tried this yet. Start from a copy of `config.yaml` and `fft64.sdc`. Set `DESIGN_NAME` to your top module, add your files to `VERILOG_FILES`, and check `CLOCK_PORT` and `CLOCK_PERIOD`. The other settings were tuned for an FFT alone, so they may not suit your design. With SRAM, also put the FFT's instance name in front of each name under `instances`, as in `u_fft.u_stage0.u_delay`.
 
 ### As a finished block in a chip
 
