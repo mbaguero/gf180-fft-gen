@@ -41,5 +41,7 @@ jobs:
       minutes: 350 # GitHub stops every job after 6 hours
       designs: >-
         [
+          {"name": "fft16", "options": "--points 16"},
+          {"name": "fft32", "options": "--points 32"},
           {"name": "fft64-natural", "options": "--points 64 --natural-order"}
         ]

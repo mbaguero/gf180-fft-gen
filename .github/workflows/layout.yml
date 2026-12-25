@@ -60,7 +60,7 @@ jobs:
       - name: Check the layout
         run: |
           set -o pipefail
-          python3 scripts/check_layout.py "$FOLDER/runs/ci/final/metrics.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/check_layout.py "$FOLDER/runs/ci/final/metrics.json" --design "$(basename "$FOLDER")" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Simulate the finished netlist
         run: |
           # LibreLane downloads the process files but doesn't link gf180mcuD

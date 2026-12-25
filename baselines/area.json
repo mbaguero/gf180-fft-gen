@@ -1,0 +1,7 @@
+{
+  "multiplier": {"design__die__area": 175715, "design__instance__area__stdcell": 87957.3},
+  "fft16": {"design__die__area": 759753, "design__instance__area__stdcell": 468425},
+  "fft32": {"design__die__area": 1247230, "design__instance__area__stdcell": 779805},
+  "fft64": {"design__die__area": 1569400, "design__instance__area__stdcell": 1002860},
+  "fft64-natural": {"design__die__area": 1810380, "design__instance__area__stdcell": 1179460}
+}
