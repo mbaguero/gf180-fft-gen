@@ -403,8 +403,11 @@ EXTRA_EXCLUDED_CELLS:
 - gf180mcu_fd_sc_mcu7t5v0__nor3_1
 
 # Clock buffers may drive larger loads than other cells, as {name}.sdc says. So
-# the tree needs few of them, and the clock arrives sooner.
+# the tree needs few of them, and the clock arrives sooner. Behind a clock gate,
+# OpenROAD uses the root buffer for the leaves too. The library's largest wastes
+# area there, and a smaller one than this makes the clock arrive too unevenly.
 MAX_FANOUT_CONSTRAINT: 30
+CTS_ROOT_BUFFER: gf180mcu_fd_sc_mcu7t5v0__clkbuf_8
 CTS_MAX_CAP: 0.4
 CTS_DISTANCE_BETWEEN_BUFFERS: 400
 CTS_CLK_MAX_WIRE_LENGTH: 0 # the limit adds ordinary buffers, which are too weak
@@ -453,6 +456,10 @@ GRT_RESIZER_HOLD_SLACK_MARGIN: 0.15
 
 # The first routes of larger FFTs don't quite fit, but the final ones do.
 GRT_ALLOW_CONGESTION: true
+# The router would put nearly all vertical wires on Metal2. Long ones break the
+# antenna rule there, and others take detours that make their signals too slow.
+# With only 40% of its tracks to plan with, it uses Metal4 too.
+GRT_LAYER_ADJUSTMENTS: [0, 0.6, 0, 0, 0] # Metal1 to Metal5
 
 # Each round adds antenna diodes and reroutes, which can expose another net. This
 # allows for ten rounds, two in each of the steps above. Three were too few.
