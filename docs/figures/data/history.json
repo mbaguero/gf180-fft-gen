@@ -82,5 +82,17 @@
     "cells_um2": 662312,
     "setup_ns": 1.58746,
     "hold_ns": 0.07408
+  },
+  {
+    "change": "faster paths",
+    "pull_request": 29,
+    "job": "https://github.com/mbaguero/gf180-fft-gen/actions/runs/51823409087/job/160215383426",
+    "commit": "5493caf432a588d4f20756befc453d12ce948824",
+    "finished": "2026-12-25T18:12:56Z",
+    "clean": true,
+    "block_um2": 1079130,
+    "cells_um2": 657539,
+    "setup_ns": 1.88896,
+    "hold_ns": 0.11188
   }
 ]

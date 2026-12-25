@@ -430,8 +430,8 @@ def draw_area():
             left += area
         axes.annotate(f"{left:.2f}", (left, place), (4, 0), textcoords="offset points", va="center",
                       bbox={"pad": 0.5, "facecolor": "white", "edgecolor": "none"})
-    names = [f"{points} points" + ",\nnatural order" * natural_order for points, natural_order in designs]
-    axes.set_yticks(range(len(designs)), names)
+    names = [f"{points} points{variant}".replace(", ", ",\n") for points, variant in designs]
+    axes.set_yticks(range(len(designs)), names, linespacing=1)
     axes.invert_yaxis()
     axes.set(xlabel="area of the cells (mm²)", xlim=(0, 1.1 * left))
     axes.grid(axis="x", color=GRID, linewidth=0.5)
@@ -461,7 +461,7 @@ def draw_checks():
     step(second, top, made, "Verilog", "and layout settings")
     step(third, top, tool, "LibreLane", "synthesis to routing")
     step(fourth, top, made, "Layout", "and its netlist")
-    step(first, middle, check, "Proofs", "handshakes and", "delay lines")
+    step(first, middle, check, "Proofs", "each stage,", "whatever the stalls")
     step(second, middle, check, "Simulation", "random data,", "gaps and stalls")
     step(third, middle, check, "Sign-off", "timing, DRC, LVS,", "antennas, area")
     step(fourth, middle, check, "Simulation", "of the finished", "netlist")
@@ -485,7 +485,7 @@ def draw_progress():
     figure = plt.figure(figsize=(WIDTH, bars + above))
     panels = (
         ("block (mm²)", lambda layout: layout["block_um2"] / 1e6, "{:.2f}", (0, 2.9), 0.325),
-        ("setup slack (ns)", lambda layout: layout["setup_ns"], "{:+.2f}", (-1.5, 1.95), 0.56),
+        ("setup slack (ns)", lambda layout: layout["setup_ns"], "{:+.2f}", (-1.5, 2.6), 0.56),
         ("hold slack (ns)", lambda layout: layout["hold_ns"], "{:+.2f}", (0, 0.26), 0.8),
     )
     for title, value, form, limits, left in panels:

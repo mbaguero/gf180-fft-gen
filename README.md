@@ -2,20 +2,22 @@
 
 A generator for streaming FFTs on GlobalFoundries' open 180 nm process, GF180MCU.
 
-It writes synthesizable Verilog for forward and inverse transforms from 16 to 1024 points, taking one complex sample per clock. Generated designs match a bit-exact reference model in simulation. These 16-bit FFTs have clean layouts at 40 MHz with the foundry's 5 V cells:
+It writes synthesizable Verilog for forward and inverse transforms from 16 to 1024 points, taking one complex sample per clock. Generated designs match a bit-exact reference model in simulation. These FFTs have clean layouts at 40 MHz with the foundry's 5 V cells. They work with 16 bits unless the table says otherwise:
 
 <!-- table: layouts -->
 | Points | Block (mm²) | Size (mm) | Setup slack (ns) | Hold slack (ns) |
 | --- | --- | --- | --- | --- |
-| 16 | 0.49 | 0.57 × 0.87 | 0.77 | 0.11 |
-| 32 | 0.86 | 0.76 × 1.14 | 1.44 | 0.12 |
-| 64 | 1.06 | 0.84 × 1.27 | 1.59 | 0.07 |
-| 64, natural order | 1.29 | 0.92 × 1.40 | 1.25 | 0.10 |
-| 128 | 1.63 | 1.04 × 1.57 | 1.06 | 0.09 |
-| 256 | 2.24 | 1.22 × 1.84 | 1.13 | 0.12 |
+| 16 | 0.51 | 0.58 × 0.88 | 2.43 | 0.14 |
+| 32 | 0.88 | 0.76 × 1.15 | 2.28 | 0.12 |
+| 64 | 1.08 | 0.84 × 1.28 | 1.89 | 0.11 |
+| 64, 24 bits | 1.91 | 1.12 × 1.70 | 0.67 | 0.09 |
+| 64, natural order | 1.31 | 0.93 × 1.41 | 1.66 | 0.12 |
+| 128 | 1.66 | 1.05 × 1.58 | 1.67 | 0.10 |
+| 256 | 2.26 | 1.22 × 1.85 | 1.84 | 0.10 |
+| 512 | 3.65 | 1.56 × 2.34 | 1.61 | 0.08 |
 <!-- end -->
 
-Clean means that a layout passed every [check](#how-designs-are-checked). Slack is the time it has to spare in the worst of [nine corners](#layout-results). An [example chip](#an-example-chip) around the 64-point FFT is clean too. Larger sizes, and designs with SRAM, have no clean layout yet, and nothing has been fabricated.
+Clean means that a layout passed every [check](#how-designs-are-checked). Slack is the time it has to spare in the worst of [nine corners](#layout-results). An [example chip](#an-example-chip) around the 64-point FFT is clean too. FFTs of 1024 points, and designs with SRAM, have no clean layout yet, and nothing has been fabricated.
 
 <p align="center"><img src="docs/figures/layout.svg" width="640" alt="Two maps of the finished 64-point FFT. The first colors each cell by its pipeline stage: two large areas for the rotators R1 and R2, and six smaller ones for the butterfly stages B1 to B6. The second colors each cell by its function."></p>
 
@@ -25,11 +27,14 @@ Clean means that a layout passed every [check](#how-designs-are-checked). Slack 
 
 ## Generate an FFT
 
-You need Python 3. The generator has no other dependencies.
+You need Python 3.11 or newer. The generator has no other dependencies.
 
 ```
-python3 -m gf180fft --points 64 --width 16 --output build/fft64
+pip install git+https://github.com/mbaguero/gf180-fft-gen
+gf180fft --points 64 --width 16 --output build/fft64
 ```
+
+In a copy of this repository, `python3 -m gf180fft` does the same without installing anything.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -161,7 +166,7 @@ A rotator multiplies each sample x by a factor W from its table. Written out, th
 
 **Figure 5.** One rotator, with the clocks that each step takes. The shaded values come from the table, and the product in the middle goes into both results.
 
-A multiplier takes far more area than an adder, so this saves more than the added adders cost. Each multiplier splits its factor into four pieces, multiplies by each of them in one clock, and adds the four products in two more. No step then takes longer than a clock, even with slow transistors. All bits are kept until the end, so the results are exactly those of the four-multiplier form.
+A multiplier takes far more area than an adder, so this saves more than the added adders cost. Each multiplier cuts one operand into two pieces and the other into four, multiplies every pair of pieces in one clock, and adds the eight products in two more. The table is read one sample ahead, so that even a long one has a whole clock to answer. No step then takes longer than a clock, even with slow transistors. All bits are kept until the end, so the results are exactly those of the four-multiplier form.
 
 ### Handshakes
 
@@ -171,7 +176,7 @@ The links between the stages use the same `valid` and `ready` signals as the FFT
 
 **Figure 6.** A simulation of the 64-point FFT in full flow. The sender pauses for 4 clocks from clock 4, and the receiver for 12 clocks from clock 36. The gap moves on with the data. The stall moves the other way, one clock later at each butterfly stage, and reaches the input after 6 clocks. No sample is lost.
 
-Each butterfly stage ends in a register with room for one more sample, so its `ready` depends only on its own flip-flops. A stall therefore never has to cross the whole pipeline within one clock, and the pipeline still takes a sample on every clock. Carloni et al. [[4]](#references) call such a register a relay station, and show that a smaller one would halve the speed.
+Each butterfly stage ends in a register with room for one more sample, so its `ready` depends only on its own flip-flops. A rotator has no such register, but passes `ready` on through a single gate. A stall therefore never has to cross the whole pipeline within one clock, and the pipeline still takes a sample on every clock. Carloni et al. [[4]](#references) call such a register a relay station, and show that a smaller one would halve the speed.
 
 ### Accuracy
 
@@ -196,13 +201,19 @@ A 64-point FFT with 16 bits reaches about 71 dB. Doubling the size costs 3 dB, b
 - **Sign-off** accepts a layout only without a single violation of timing, slew or capacitance in any corner, of the design rules, or of the antenna rules. Its wiring must also match the netlist, and its area must stay close to [the recorded one](#how-changes-merge). The capacitance limit is 0.2 pF, far below what the foundry allows. Only clock buffers and clock gates may go up to the foundry's limits, so that the clock tree needs few buffers.
 - **The finished netlist** is simulated as well, on an impulse at each position, 100 random frames and 100 frames of extreme values, with random pauses. Again, every bit must match the model.
 
-Three building blocks are also proven correct by a solver, however long they run:
+A solver also proves that the building blocks do what they should. It covers every possible input, with any pattern of pauses and resets, and it must find the mistake in deliberately broken copies too. The file behind each link states exactly what is proven. Four blocks are proven correct however long they run:
 
-- The handshake register that ends each butterfly stage never loses, repeats or reorders data, whatever the pattern of valid and ready. This is proven for every sample width. [formal/slice_proof.v](formal/slice_proof.v) states exactly what is proven.
-- The delay line inside each butterfly stage returns every sample, unchanged, after exactly the set number of accepted samples. This is proven for delays of up to 64 samples at every sample width, and for the longer ones, up to 512, at the default width of 16 bits. The delay lines for natural order have other lengths. Those are proven at the default width up to 127 samples, and the longer ones (254, 255 and 511) are not proven. [formal/delay_proof.v](formal/delay_proof.v) states exactly what is proven.
-- The SRAM delay line does the same as the flip-flop one from the moment that, after a reset, as many samples have arrived as it holds. It never reads and writes its memory at once, and never reads what it has not written. This is proven for the seven longest delays an FFT can hold (127, 128, 254, 255, 256, 511 and 512 samples) at every sample width, for any memory that keeps what is written to it. Shorter ones, which `--sram` can ask for, and the wiring to the foundry's macros are tested by simulation. [formal/sram_delay_proof.v](formal/sram_delay_proof.v) states exactly what is proven.
+- **The [handshake register](formal/slice_proof.v)** that ends each butterfly stage never loses, repeats or reorders data. This is proven for every sample width.
+- **The [delay line](formal/delay_proof.v)** inside each butterfly stage returns every sample, unchanged, after exactly the set number of accepted samples. This is proven for delays of up to 64 samples at every sample width, and for the longer ones, up to 512, at the default width of 16 bits. The delay lines for natural order have other lengths. Those are proven at the default width up to 127 samples, and the longer ones (254, 255 and 511) only as a part of the stage for natural order.
+- **The [SRAM delay line](formal/sram_delay_proof.v)** does the same as the flip-flop one from the moment that, after a reset, as many samples have arrived as it holds. It never reads and writes its memory at once, and never reads what it has not written. This is proven for the seven longest delays an FFT can hold (127, 128, 254, 255, 256, 511 and 512 samples) at every sample width, for any memory that keeps what is written to it. Shorter ones, which `--sram` can ask for, and the wiring to the foundry's macros are tested by simulation.
+- **The stage for [natural order](formal/reorder_proof.v)** puts every result in its right place. This is proven for every size of FFT, with the delay lines in flip-flops.
 
-The rest of the design is tested by simulation only.
+The parts that calculate are proven for the first 8 to 20 clocks after power-up:
+
+- **A [butterfly stage](formal/butterfly_proof.v)** gives the right sums and differences in the right order. This is proven for a delay of one sample at every sample width, and for a delay of two samples of 3 bits.
+- **A [rotator](formal/rotator_proof.v)** gives the exact products, rounded, in the right order. Large multipliers are too much for the solver, so this is proven for samples of 3 bits and factors of 4. The [rounding](formal/round_proof.v) after them is also proven on its own, for every sample width.
+
+Everything else is tested by simulation only, such as multipliers at full width, the tables of factors, and the way the stages are connected.
 
 ### Run the tests
 
@@ -217,13 +228,13 @@ python3 -m pytest -n auto
 
 LibreLane [[6]](#references) turns the Verilog into a finished block of cells from the open process files [[7]](#references), with no manual steps. It checks timing in nine corners: slow, typical and fast transistors, each with slow, typical and fast wires. The slow transistors are at 125 °C and 4.5 V, and they limit the clock. The fast ones are at −40 °C and 5.5 V.
 
-<p align="center"><img src="docs/figures/area.svg" width="640" alt="Stacked bars of cell area for each finished layout, split into delay lines, other registers, logic gates, clock tree and repair buffers. Logic gates take the most up to 128 points. Delay lines grow the fastest and take the most at 256."></p>
+<p align="center"><img src="docs/figures/area.svg" width="640" alt="Stacked bars of cell area for each finished layout, split into delay lines, other registers, logic gates, clock tree and repair buffers. Logic gates take the most up to 128 points. Delay lines grow the fastest and take the most from 256 points."></p>
 
 **Figure 9.** What the cells of each finished layout are for. Cells without a function in the circuit, such as filler, are left out, so the bars are shorter than the blocks above.
 
-Up to 128 points, logic takes the most area. In the 64-point FFT, the two rotators alone fill about half of the area in Figure 9, and all delay lines together about a fifth. But the delay lines double with the size, while the logic mostly follows the number of stages. From 16 to 256 points, the area of the delay lines becomes 22 times as large, and that of the logic gates less than 3 times. At 256 points, the delay lines take more than the gates.
+Up to 128 points, logic takes the most area. In the 64-point FFT, the two rotators alone fill about half of the area in Figure 9, and all delay lines together about a fifth. But the delay lines double with the size, while the logic mostly follows the number of stages. From 16 to 512 points, the area of the delay lines becomes 46 times as large, and that of the logic gates less than 4 times. At 512 points, the delay lines take twice as much as the gates. The width matters more to the gates, because a multiplier grows with its square. With 24 bits instead of 16, the gates become 2.2 times as large, and the delay lines 1.5 times.
 
-<p align="center"><img src="docs/figures/progress.svg" width="640" alt="Bars for each version of the 64-point layout. The block shrinks from 2.07 to 1.06 square millimeters. Setup slack was minus 0.72 nanoseconds in the first try and is positive in all others."></p>
+<p align="center"><img src="docs/figures/progress.svg" width="640" alt="Bars for each version of the 64-point layout. The block shrinks from 2.07 to 1.08 square millimeters. Setup slack was minus 0.72 nanoseconds in the first try and is positive in all others."></p>
 
 **Figure 10.** The 64-point layout after each pull request that changed it, with the slack of the worst corner. The first try missed its timing (gray). All others are clean.
 
@@ -233,6 +244,7 @@ Up to 128 points, logic takes the most area. In the 64-point FFT, the two rotato
 - [#19](https://github.com/mbaguero/gf180-fft-gen/pull/19) gave layout repair the real resistance of the wires in each corner. The process files give all corners the values of the fastest wires.
 - [#22](https://github.com/mbaguero/gf180-fft-gen/pull/22) took a real multiplier out of each rotator, and a register and a clock out of each butterfly stage. It also sized the gates for 40 MHz instead of for the highest speed. The block became 32% smaller.
 - [#24](https://github.com/mbaguero/gf180-fft-gen/pull/24) stops the clock of idle registers, which [saves power](#power).
+- [#29](https://github.com/mbaguero/gf180-fft-gen/pull/29) shortened the slowest paths, and keeps about a third of each clock free for the wires, which synthesis can't see. That made 512 points and 24 bits possible at 40 MHz. This block became 1.5% larger.
 
 ### Power
 
@@ -241,12 +253,14 @@ An FFT takes most of its power while samples arrive. Without them, it takes only
 <!-- table: power -->
 | Points | Busy (mW) | Idle (mW) | Energy per frame (nJ) |
 | --- | --- | --- | --- |
-| 16 | 124 | 8 | 50 |
-| 32 | 212 | 11 | 170 |
-| 64 | 279 | 14 | 446 |
-| 64, natural order | 351 | 16 | 562 |
-| 128 | 436 | 18 | 1395 |
-| 256 | 631 | 19 | 4038 |
+| 16 | 125 | 7 | 50 |
+| 32 | 215 | 10 | 172 |
+| 64 | 275 | 11 | 440 |
+| 64, 24 bits | 479 | 14 | 766 |
+| 64, natural order | 359 | 12 | 574 |
+| 128 | 439 | 14 | 1405 |
+| 256 | 638 | 16 | 4083 |
+| 512 | 1060 | 20 | 13568 |
 <!-- end -->
 
 These are estimates for a typical chip at 40 MHz, 5 V and 25 °C, and not measurements. Busy means a random sample on every clock, and idle means none. [scripts/power.py](scripts/power.py) simulates the finished netlist to count how often each pin switches. OpenSTA turns that into power, with the wires and the clock tree of the layout. The simulation leaves out glitches, which are short extra pulses inside the logic, so the real power is somewhat higher.
@@ -263,13 +277,13 @@ python3 -m librelane --dockerized --pdk gf180mcuD --run-tag local layout/multipl
 python3 scripts/check_layout.py layout/multiplier/runs/local/final/metrics.json
 ```
 
-A generated FFT comes with its own `config.yaml`, so it builds the same way. [The integration guide](docs/integration.md#layout) shows how, and what comes out.
+A generated FFT comes with its own `config.yaml`, so it builds the same way. [The integration guide](docs/integration.md#layout) shows how, and what comes out. A block without SRAM leaves the top metal free, so a chip can run its own power straps and wires across it.
 
 ## An example chip
 
 [examples/chip](examples/chip/README.md) builds a whole chip around the 64-point FFT. It measures 1.9 × 2.5 mm, which is the quarter-size slot of [wafer.space](https://github.com/wafer-space/gf180mcu-project-template). Its layout is clean at 40 MHz and passes wafer.space's precheck.
 
-<p align="center"><img src="docs/figures/chip.svg" width="640" alt="Map of the example chip. Pads for data, handshakes, clock, reset and power surround the core. In it, the stages of the FFT follow each other from the lower right, near the input pads, to the upper left, near the output pads."></p>
+<p align="center"><img src="docs/figures/chip.svg" width="640" alt="Map of the example chip. Pads for data, handshakes, clock, reset and power surround the core. In it, each stage of the FFT fills an area of its own."></p>
 
 **Figure 11.** The finished layout of the example chip, and what its pads are for. The stages of the FFT have the colors of Figure 1a. Gray cells take in the samples, send out the results and test the chip. Filler and the clock tree are left blank.
 
@@ -288,7 +302,7 @@ A generated FFT comes with its own `config.yaml`, so it builds the same way. [Th
 | 3. First layout | The 64-point FFT is clean at 40 MHz, and its finished netlist matches the model | 2026-12-23, [#5](https://github.com/mbaguero/gf180-fft-gen/pull/5) |
 | 4. Agents | Agents land three backlog items without fixes by the owner | 2026-12-24, [#10](https://github.com/mbaguero/gf180-fft-gen/pull/10), [#12](https://github.com/mbaguero/gf180-fft-gen/pull/12) and [#13](https://github.com/mbaguero/gf180-fft-gen/pull/13) |
 | 5. SRAM and larger sizes | An FFT with SRAM passes the same checks as the 64-point one | in progress |
-| 6. First release | 16 to 1024 points, documentation, and a full chip that passes the precheck of [wafer.space](https://github.com/wafer-space/gf180mcu-project-template) | in progress: 512 and 1024 points are missing |
+| 6. First release | 16 to 1024 points, documentation, and a full chip that passes the precheck of [wafer.space](https://github.com/wafer-space/gf180mcu-project-template) | in progress: 1024 points are missing |
 
 ## How changes merge
 
@@ -300,7 +314,7 @@ Each night, a longer run tests random sizes and widths, and lays out the finishe
 python3 scripts/nightly.py --seed 123 --count 42
 ```
 
-For a release, the owner starts the Release workflow by hand. It runs all of this on one commit and drafts a release with every finished layout.
+For a release, the owner starts the Release workflow by hand. It runs all of this on one commit and drafts a release with every finished layout and the generator as a Python package.
 
 [BACKLOG.md](BACKLOG.md) lists what comes next, and `agents/` holds the instructions for the agents that work on it. One of them updates this page and its figures at each milestone.
 
