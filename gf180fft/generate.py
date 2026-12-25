@@ -5,7 +5,7 @@ import shutil
 from pathlib import Path
 
 from gf180fft.accuracy import signal_to_noise_db
-from gf180fft.area import ASPECT_RATIO, UTILIZATION, block_size
+from gf180fft.area import ASPECT_RATIO, block_size, utilization
 from gf180fft.latches import CLOCK_GATE
 from gf180fft.latches import CONSTRAINTS as LATCH_CONSTRAINTS
 from gf180fft.latches import SETTINGS as LATCH_SETTINGS
@@ -324,7 +324,7 @@ stime -p
 """
 
 
-def layout_config(config, clock_mhz, modules, macros, latches):
+def layout_config(config, clock_mhz, modules, lines, macros, latches):
     name = module_name(config)
     sources = "\n".join(f"- dir::rtl/{module}.v" for module in modules)
     # The straps over SRAM macros need the top metal.
@@ -365,9 +365,9 @@ CLOCK_PERIOD: {1000 / clock_mhz:g} # {clock_mhz:g} MHz
 PNR_SDC_FILE: dir::{name}.sdc
 SIGNOFF_SDC_FILE: dir::{name}.sdc
 
-FP_CORE_UTIL: {100 * UTILIZATION:g}
+FP_CORE_UTIL: {100 * utilization(lines):g}
 FP_ASPECT_RATIO: {ASPECT_RATIO} # like a quarter-size wafer.space slot
-PL_TARGET_DENSITY_PCT: 60
+PL_TARGET_DENSITY_PCT: {100 * utilization(lines) + 10:g}
 {layers}
 # Check every corner, and synthesize for the slow one.
 TIMING_VIOLATION_CORNERS: ["*"]
@@ -494,8 +494,9 @@ def generate(config: Config, output, clock_mhz=40.0, sram="auto", latches="auto"
     rtl.mkdir(parents=True)
     name = module_name(config)
     stage_lines, reorder_lines = delay_lines(config, sram, latches)
-    macros = macro_instances(stage_lines + reorder_lines)
-    has_latches = any(line.storage == "latches" for line in stage_lines + reorder_lines)
+    lines = stage_lines + reorder_lines
+    macros = macro_instances(lines)
+    has_latches = any(line.storage == "latches" for line in lines)
     generated = generated_modules(config, stage_lines, reorder_lines, latches)
     for module, text in generated.items():
         (rtl / f"{module}.v").write_text(text)
@@ -510,7 +511,7 @@ def generate(config: Config, output, clock_mhz=40.0, sram="auto", latches="auto"
     for module in library:
         shutil.copy(RTL / f"{module}.v", rtl)
     modules = [*generated, *library]
-    (output / "config.yaml").write_text(layout_config(config, clock_mhz, modules, macros, has_latches))
+    (output / "config.yaml").write_text(layout_config(config, clock_mhz, modules, lines, macros, has_latches))
     (output / f"{name}.sdc").write_text(CONSTRAINTS + (LATCH_CONSTRAINTS if has_latches else ""))
     (output / "synthesis.abc").write_text(synthesis_script(clock_mhz))
     if has_latches:

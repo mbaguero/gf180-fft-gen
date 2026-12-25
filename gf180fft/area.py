@@ -2,10 +2,9 @@
 
 import math
 
-from gf180fft.latches import lanes_and_stages
+from gf180fft.latches import SHORTEST, lanes_and_stages
 from gf180fft.sram import macro_area
 
-UTILIZATION = 0.5  # share of the core that the cells take up before placement
 ASPECT_RATIO = 1.5  # of the core, height divided by width
 MARGINS = 13.44, 31.36  # um that LibreLane adds to the core's width and height
 
@@ -18,6 +17,16 @@ def delay_area(line):
         return 67.5 * line.samples * line.bits
     lanes, stages = lanes_and_stages(line.samples)
     return line.bits * (44 * lanes * stages + 36 * lanes + 135) + 170 * lanes
+
+
+def utilization(lines):
+    """Return the share of the core that the cells may take up before placement.
+
+    Long shift registers need more free space, for a buffer behind nearly every
+    flip-flop, and so do the wires around SRAM macros.
+    """
+    needs_space = any(line.storage != "latches" and line.samples >= SHORTEST for line in lines)
+    return 0.5 if needs_space else 0.58
 
 
 def cell_area(config, lines):
@@ -36,6 +45,6 @@ def cell_area(config, lines):
 
 def block_size(config, lines, macros):
     """Estimate the width and height of the whole layout in um."""
-    core = cell_area(config, lines) / UTILIZATION + macro_area(macros)
+    core = cell_area(config, lines) / utilization(lines) + macro_area(macros)
     width = math.sqrt(core / ASPECT_RATIO)
     return width + MARGINS[0], width * ASPECT_RATIO + MARGINS[1]
