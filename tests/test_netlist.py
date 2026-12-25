@@ -34,9 +34,9 @@ def test_stream_matches_model(tmp_path, config):
 def test_stream_finds_a_fault(tmp_path):
     files = generate(CONFIG, tmp_path / "design")
     path = next(file for file in files if file.stem == "gf180fft_butterfly")
-    old = "x[0] & x[1] & ~("
+    old = "half_sum = {x[WIDTH:2], x[1] & x[0]}"
     assert path.read_text().count(old) == 1
-    path.write_text(path.read_text().replace(old, "x[0] & ~("))
+    path.write_text(path.read_text().replace(old, "half_sum = x[WIDTH:1]"))
     assert run_stream(files, module_name(CONFIG), CONFIG, tmp_path / "build") > 0
 
 

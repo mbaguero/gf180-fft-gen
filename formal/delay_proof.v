@@ -18,7 +18,7 @@
 `default_nettype none
 
 module delay_proof #(
-    parameter WIDTH = 34,
+    parameter WIDTH = 32,
     parameter DEPTH = 4
 ) (
     input  wire             clk,

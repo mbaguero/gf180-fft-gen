@@ -48,18 +48,18 @@ The first sample after reset starts a frame, and every N samples make one. No po
 This is how frames pass through a 64-point FFT when neither side pauses:
 
 ```
-clock      0               64    88        128   152       192   216
-           |               |     |         |     |         |     |
+clock      0               64   82         128  146        192  210
+           |               |    |          |    |          |    |
 samples    [--- frame 1 --][--- frame 2 --][---- zeros ---]
-results                          [--- frame 1 --][--- frame 2 --]
+results                         [--- frame 1 --][--- frame 2 --]
 ```
 
 The latency is the number of clocks from the first sample of a frame going in to its first result coming out, when neither side pauses. `summary.json` has it as `latency_clocks`.
 
 | Points | 16 | 32 | 64 | 128 | 256 | 512 | 1024 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Latency | 30 | 54 | 88 | 160 | 290 | 554 | 1068 |
-| Latency with `--natural-order` | 40 | 76 | 138 | 266 | 516 | 1020 | 2030 |
+| Latency | 26 | 49 | 82 | 153 | 282 | 545 | 1058 |
+| Latency with `--natural-order` | 36 | 71 | 132 | 259 | 508 | 1011 | 2020 |
 
 ## Flush the last frame
 
@@ -79,7 +79,7 @@ New samples push the results out. Once a frame is in, only its first result leav
 
 [examples/fft_autoflush.v](../examples/fft_autoflush.v) follows all of these rules. It wraps a 64-point FFT and has the same ports, plus one that says which frequency each result belongs to. When the sender pauses after a frame, it flushes the FFT in the second way, so the last results come out by themselves. It also takes its reset from a pin.
 
-A flush keeps the sender waiting for one clock more than the latency, so for 89 clocks here, and for longer if the receiver pauses.
+A flush keeps the sender waiting for one clock more than the latency, so for 83 clocks here, and for longer if the receiver pauses.
 
 Its first comment says what to change for another FFT. To check the result:
 

@@ -32,11 +32,11 @@ VENDOR = {
 # Each entry is (depth, stored width, words in each macro, macros, flip-flops).
 # The depths are the longest that generated FFTs hold.
 SIZES = [
-    (128, 34, 64, 9, 4 * 34 + 9),
-    (256, 34, 128, 9, 4 * 34 + 10),
-    (512, 34, 256, 9, 4 * 34 + 11),
+    (128, 32, 64, 8, 4 * 32 + 9),
+    (256, 32, 128, 8, 4 * 32 + 10),
+    (512, 32, 256, 8, 4 * 32 + 11),
     (128, 18, 64, 5, 4 * 18 + 9),
-    (512, 50, 256, 13, 4 * 50 + 11),
+    (512, 48, 256, 12, 4 * 48 + 11),
     (127, 32, 64, 8, 5 * 32 + 9),
     (254, 32, 128, 8, 4 * 32 + 10),
     (255, 32, 128, 8, 5 * 32 + 10),
@@ -45,11 +45,11 @@ SIZES = [
 ]
 # The shorter depths that generated FFTs hold: in stages at the default width,
 # and for natural order at the smallest. They go into SRAM only on request.
-SHORT = [(depth, 34) for depth in (8, 16, 32, 64)] + [
+SHORT = [(depth, 32) for depth in (8, 16, 32, 64)] + [
     (depth, 16) for depth in (6, 7, 12, 14, 15, 24, 28, 30, 31, 56, 60, 62, 63, 124, 126)
 ]
 # The limits of the design, and the last depths that fit each macro.
-LIMITS = [(4, 34), (5, 34), (130, 34), (131, 34), (132, 34), (258, 34), (259, 34), (260, 34), (514, 34), (515, 34)]
+LIMITS = [(depth, 32) for depth in (4, 5, 130, 131, 132, 258, 259, 260, 514, 515)]
 
 # Each entry is (name, depth, file, text in that file, replacement).
 SEEDED_BUGS = [
@@ -125,7 +125,7 @@ def test_seeded_bug_is_caught(tmp_path, name, depth, file, old, new):
     broken = tmp_path / f"{file}.v"
     broken.write_text(source.replace(old, new))
     design = {"sram_delay" if file == SRAM_DELAY.stem else "sram": broken}
-    assert run_delay(tmp_path, depth, 34, clocks=8000, **design)[1]
+    assert run_delay(tmp_path, depth, 32, clocks=8000, **design)[1]
 
 
 def test_vendor_models_are_unmodified():
@@ -162,7 +162,7 @@ def ports(text, module):
 @pytest.mark.parametrize("depth", [128, 256, 512])
 def test_stubs_store_data(tmp_path, depth):
     """There is one depth for each size of macro."""
-    counts, problems = run_delay(tmp_path, depth, 16, clocks=20000, macros=[STUBS])
+    counts, problems = run_delay(tmp_path, depth, 16, clocks=20000 + 40 * depth, macros=[STUBS])
     assert problems == []
     assert counts["compared"] > 10 * depth
 
@@ -177,7 +177,7 @@ def test_stub_has_the_macros_ports(words):
 
 @pytest.mark.parametrize("depth", [4, 5, 127, 128, 130, 131, 254, 255, 256, 511, 512, 515])
 def test_lint(depth):
-    for width in (16, 18, 34, 50):
+    for width in (16, 18, 32, 48):
         subprocess.run(
             ["verilator", "--lint-only", "-Wall", "--top-module", SRAM_DELAY.stem, f"-GDEPTH={depth}", f"-GWIDTH={width}",
              SRAM_DELAY, SRAM, STUBS],
@@ -211,7 +211,7 @@ def test_storage(tmp_path, depth, width, words, macros, flip_flops):
 @pytest.mark.parametrize("depth", [3, 516])
 def test_other_depths_are_refused(tmp_path, depth):
     name = "gf180fft_sram_delay_needs_a_DEPTH_from_4_to_515"
-    yosys = synthesize(tmp_path, depth, 34)
+    yosys = synthesize(tmp_path, depth, 32)
     verilator = subprocess.run(
         ["verilator", "--lint-only", "--top-module", SRAM_DELAY.stem, f"-GDEPTH={depth}", SRAM_DELAY, SRAM, STUBS],
         capture_output=True, text=True,

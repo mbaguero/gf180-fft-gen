@@ -68,7 +68,8 @@ def test_example_matches_model(tmp_path, config):
 
 @pytest.mark.parametrize("bug", SEEDED_BUGS, ids=[bug[0] for bug in SEEDED_BUGS])
 def test_seeded_bug_in_example_is_caught(tmp_path, bug):
-    config = Config(16)
+    # Only natural order keeps so many samples inside that short counters matter.
+    config = Config(16, natural_order=bug[0] == "counters_too_short")
     files = write_example(config, tmp_path / "design", bug[1:])
     count, failed = run(files, config, tmp_path / "build")
     assert count == TEST_COUNT

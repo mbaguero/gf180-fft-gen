@@ -3,17 +3,14 @@
 // Samples arrive in blocks of 2*DEPTH. The first half of a block is stored in
 // the delay line. The second half meets it in the butterfly: the sum leaves at
 // once, and the difference takes the stored sample's place and leaves while the
-// next block arrives. Everything that leaves is a sum or a difference, so one
-// shared step halves it, rounds half to even, and saturates. That step has a
-// clock of its own, so that no clock has to fit two carry chains. The delay
-// line is one bit wider than the samples to hold unrounded differences.
+// next block arrives. Both are halved, rounded half to even, and saturated.
 //
 // With ROTATE set, every second block multiplies its second half by -j first,
-// which only swaps the real and imaginary parts and one add with a subtract.
+// which only swaps the real and imaginary parts and one sum with a difference.
 //
 // Input and output use ready/valid handshakes. The column advances only when a
 // sample moves in, so gaps and stalls are harmless. Output starts once the
-// delay line holds real data. Latency is two clocks.
+// delay line holds real data. Latency is one clock.
 `default_nettype none
 
 module gf180fft_butterfly #(
@@ -41,36 +38,48 @@ module gf180fft_butterfly #(
     wire                   second_half = count[LOG2_DEPTH];
     wire                   turn        = (ROTATE != 0) && count[COUNT_WIDTH-1];
 
-    // Stored samples come back sign-extended, and differences at full width.
-    wire [WIDTH:0]   old_re, old_im;
-    wire [WIDTH-1:0] a_re = old_re[WIDTH-1:0];
-    wire [WIDTH-1:0] a_im = old_im[WIDTH-1:0];
+    wire [WIDTH-1:0] a_re, a_im;
     wire [WIDTH-1:0] b_re = turn ? i_im : i_re;
     wire [WIDTH-1:0] b_im = turn ? i_re : i_im;
 
-    function [WIDTH:0] add(input [WIDTH-1:0] a, input [WIDTH-1:0] b, input subtract);
-        add = {a[WIDTH-1], a} + ({b[WIDTH-1], b} ^ {(WIDTH + 1){subtract}}) + {{WIDTH{1'b0}}, subtract};
+    // An odd sum lies halfway between two results. Adding one rounds it up, and
+    // clearing the last bit then gives the even one of the two. So the rounding
+    // needs no carry chain of its own.
+    function [WIDTH-1:0] half_sum(input [WIDTH-1:0] a, input [WIDTH-1:0] b);
+        reg [WIDTH:0] x;
+        begin
+            x = {a[WIDTH-1], a} + {b[WIDTH-1], b} + {{WIDTH{1'b0}}, 1'b1};
+            half_sum = {x[WIDTH:2], x[1] & x[0]};
+        end
     endfunction
 
-    // Halve and round half to even. The only result that does not fit is one
-    // above the largest value, so rounding up is suppressed there.
-    function [WIDTH-1:0] halve(input [WIDTH:0] x);
-        halve = x[WIDTH:1] + {{(WIDTH - 1){1'b0}}, x[0] & x[1] & ~(~x[WIDTH] & (&x[WIDTH-1:1]))};
+    // The largest difference rounds to one above the largest value, the only
+    // result that does not fit.
+    function [WIDTH-1:0] half_difference(input [WIDTH-1:0] a, input [WIDTH-1:0] b);
+        reg [WIDTH+1:0] x;
+        begin
+            x = {{2{a[WIDTH-1]}}, a} - {{2{b[WIDTH-1]}}, b} + {{(WIDTH + 1){1'b0}}, 1'b1};
+            half_difference = (x[WIDTH+1] == x[WIDTH]) ? {x[WIDTH:2], x[1] & x[0]} : {1'b0, {(WIDTH - 1){1'b1}}};
+        end
     endfunction
 
-    wire [WIDTH:0] sum_re  = add(a_re, b_re, 1'b0);
-    wire [WIDTH:0] sum_im  = add(a_im, b_im, turn);
-    wire [WIDTH:0] diff_re = add(a_re, b_re, 1'b1);
-    wire [WIDTH:0] diff_im = add(a_im, b_im, ~turn);
+    wire [WIDTH-1:0] plus_re  = half_sum(a_re, b_re);
+    wire [WIDTH-1:0] plus_im  = half_sum(a_im, b_im);
+    wire [WIDTH-1:0] minus_re = half_difference(a_re, b_re);
+    wire [WIDTH-1:0] minus_im = half_difference(a_im, b_im);
+
+    // The imaginary part of -j*b is the real part of b with the opposite sign.
+    wire [WIDTH-1:0] sum_im  = turn ? minus_im : plus_im;
+    wire [WIDTH-1:0] diff_im = turn ? plus_im : minus_im;
 
     gf180fft_delay #(
-        .WIDTH(2 * (WIDTH + 1)),
+        .WIDTH(2 * WIDTH),
         .DEPTH(1 << LOG2_DEPTH)
     ) u_delay (
         .clk   (clk),
         .en    (take),
-        .i_data(second_half ? {diff_re, diff_im} : {i_re[WIDTH-1], i_re, i_im[WIDTH-1], i_im}),
-        .o_data({old_re, old_im})
+        .i_data(second_half ? {minus_re, diff_im} : {i_re, i_im}),
+        .o_data({a_re, a_im})
     );
 
     always @(posedge clk) begin
@@ -83,30 +92,14 @@ module gf180fft_butterfly #(
         end
     end
 
-    reg            raw_valid;
-    reg  [WIDTH:0] raw_re, raw_im;
-    wire           round_ready;
-
-    assign i_ready = ~raw_valid | round_ready;
-
-    always @(posedge clk) begin
-        if (rst) raw_valid <= 1'b0;
-        else if (i_ready) raw_valid <= i_valid & (primed | second_half);
-    end
-
-    always @(posedge clk) if (i_ready) begin
-        raw_re <= second_half ? sum_re : old_re;
-        raw_im <= second_half ? sum_im : old_im;
-    end
-
     gf180fft_slice #(
         .WIDTH(2 * WIDTH)
     ) u_output (
         .clk    (clk),
         .rst    (rst),
-        .i_valid(raw_valid),
-        .i_ready(round_ready),
-        .i_data ({halve(raw_re), halve(raw_im)}),
+        .i_valid(i_valid & (primed | second_half)),
+        .i_ready(i_ready),
+        .i_data (second_half ? {plus_re, sum_im} : {a_re, a_im}),
         .o_valid(o_valid),
         .o_ready(o_ready),
         .o_data ({o_re, o_im})

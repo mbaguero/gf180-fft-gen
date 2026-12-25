@@ -28,7 +28,7 @@
 // what holds for this one, for every choice of address, holds for a real one.
 // The output is junk after any clock without a read, too.
 module gf180fft_sram #(
-    parameter WIDTH        = 68,
+    parameter WIDTH        = 64,
     parameter ADDRESS_BITS = 6
 ) (
     input  wire                    clk,
@@ -55,7 +55,7 @@ module gf180fft_sram #(
 endmodule
 
 module sram_delay_proof #(
-    parameter WIDTH = 34,
+    parameter WIDTH = 32,
     parameter DEPTH = 128
 ) (
     input  wire             clk,

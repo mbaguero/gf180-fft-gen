@@ -14,7 +14,7 @@ MODULES = ("gf180fft_mul", "gf180fft_delay", "gf180fft_butterfly", "gf180fft_rot
 SRAM_MODULES = ("gf180fft_sram_delay", "gf180fft_sram")
 SRAM_STUBS = "gf180mcu_fd_ip_sram_stubs"
 INPUT_LATENCY = 1
-BUTTERFLY_LATENCY = 2
+BUTTERFLY_LATENCY = 1
 ROTATOR_LATENCY = 6
 REORDER_LATENCY = 1
 ASPECT_RATIO = 1.5  # of a layout, height divided by width
@@ -64,17 +64,17 @@ def latency(config):
 def delay_lines(config, sram):
     """Return the delay lines of the butterfly stages, and those that put results in natural order."""
     stages = plan_stages(config.points)
-    # A stage stores one more bit than the samples have in each part.
+    bits = 2 * config.width
     in_stages = [
-        (f"u_stage{index}.u_delay", 1 << stage[1], 2 * (config.width + 1))
+        (f"u_stage{index}.u_delay", 1 << stage[1])
         for index, stage in enumerate(stages) if stage[0] == "butterfly"
     ]
     in_reorder = [
-        (f"u_stage{len(stages)}.g_swap[{swap}].g_sram.u_delay", samples, 2 * config.width)
+        (f"u_stage{len(stages)}.g_swap[{swap}].g_sram.u_delay", samples)
         for swap, samples in enumerate(reorder_delays(config))
     ]
     return [
-        [DelayLine(name, samples, bits, in_sram(samples, bits, sram)) for name, samples, bits in lines]
+        [DelayLine(name, samples, bits, in_sram(samples, bits, sram)) for name, samples in lines]
         for lines in (in_stages, in_reorder)
     ]
 

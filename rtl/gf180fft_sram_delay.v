@@ -23,7 +23,7 @@
 `default_nettype none
 
 module gf180fft_sram_delay #(
-    parameter WIDTH = 34,
+    parameter WIDTH = 32,
     parameter DEPTH = 128 // 4 to 515
 ) (
     input  wire             clk,

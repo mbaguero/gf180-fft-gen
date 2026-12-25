@@ -34,12 +34,16 @@ SEEDED_BUGS = [
     ("input_forgets_waiting_sample", "fft64", "if (i_ready) begin", "begin"),
     # This register clears at power-up, but not at a later reset.
     ("input_survives_reset", "fft64", "if (rst) in_valid <= 1'b0", "if (rst) in_valid <= in_valid === 1'b1"),
-    ("turn_by_plus_j", "gf180fft_butterfly", "add(a_im, b_im, turn)", "add(a_im, b_im, ~turn)"),
+    ("turn_by_plus_j", "gf180fft_butterfly", "turn ? minus_im : plus_im", "turn ? plus_im : minus_im"),
     ("no_turn", "gf180fft_butterfly", "(ROTATE != 0) && count[COUNT_WIDTH-1]", "1'b0"),
-    ("round_half_up", "gf180fft_butterfly", "x[0] & x[1] & ~(", "x[0] & ~("),
-    ("butterfly_wraps", "gf180fft_butterfly", "x[1] & ~(~x[WIDTH] & (&x[WIDTH-1:1]))", "x[1]"),
+    ("sum_rounds_half_up", "gf180fft_butterfly", "half_sum = {x[WIDTH:2], x[1] & x[0]}", "half_sum = x[WIDTH:1]"),
+    ("difference_rounds_half_up", "gf180fft_butterfly", "? {x[WIDTH:2], x[1] & x[0]}", "? x[WIDTH:1]"),
+    ("butterfly_wraps", "gf180fft_butterfly", "x[WIDTH+1] == x[WIDTH]", "1'b1"),
     ("output_too_early", "gf180fft_butterfly", "i_valid & (primed | second_half)", "i_valid"),
     ("ignores_gaps", "gf180fft_butterfly", ".en    (take)", ".en    (1'b1)"),
+    # These two registers clear at power-up, but not at a later reset.
+    ("reset_keeps_position", "gf180fft_butterfly", "count  <= {COUNT", "if (^count === 1'bx) count <= {COUNT"),
+    ("reset_keeps_output_on", "gf180fft_butterfly", "primed <= 1'b0", "if (primed === 1'bx) primed <= 1'b0"),
     ("rotator_truncates", "gf180fft_rotator", "x[FRACTION-1] & (x[FRACTION] | (|x[FRACTION-2:0]))", "1'b0"),
     ("rotator_wraps", "gf180fft_rotator", "x[WIDTH+2:WIDTH-1] == {4{x[WIDTH+2]}}", "1'b1"),
     ("rotator_conjugates", "gf180fft_rotator", "shared - {im_part", "shared + {im_part"),
@@ -52,7 +56,7 @@ SEEDED_BUGS = [
     ("half_speed", "gf180fft_slice", "i_ready <= ~next_full", "i_ready <= ~next_full & ~take"),
     ("forgets_spare", "gf180fft_slice", "full ? spare : i_data", "i_data"),
     ("reset_needs_two_clocks", "gf180fft_slice", "            o_valid <= 1'b0;", "            o_valid <= o_valid & full;"),
-    ("reset_lets_a_sample_in", "gf180fft_butterfly", "if (rst) raw_valid <= 1'b0", "if (rst) raw_valid <= i_valid"),
+    ("reset_lets_a_sample_in", "gf180fft_slice", "            o_valid <= 1'b0;", "            o_valid <= i_valid;"),
     ("repeats_data", "gf180fft_slice", "~step & (full | take)", "full ? ~step : take"),
     ("rotator_never_waits", "gf180fft_rotator", "~sum_valid | clamp_ready", "1'b1"),
     ("twiddle_ignores_stalls", "gf180fft_rotator", "if (i_valid & i_ready) o_index", "if (i_valid) o_index"),
@@ -76,13 +80,13 @@ SEEDED_BUGS = [
 # Each entry is (configuration, complex multipliers, delay of each stage in
 # samples, bits in the delay lines, bits in the reorder buffer).
 COSTS = [
-    (Config(16), 1, [8, 4, 2, 1], 510, 0),
-    (Config(64), 2, [32, 16, 8, 4, 2, 1], 2142, 0),
-    (Config(64, width=12, twiddle_width=14), 2, [32, 16, 8, 4, 2, 1], 1638, 0),
-    (Config(1024), 4, [512, 256, 128, 64, 32, 16, 8, 4, 2, 1], 34782, 0),
-    (Config(64, natural_order=True), 2, [32, 16, 8, 4, 2, 1], 2142, 1568),
-    (Config(32, width=9, natural_order=True), 2, [16, 8, 4, 2, 1], 620, 378),
-    (Config(1024, natural_order=True), 4, [512, 256, 128, 64, 32, 16, 8, 4, 2, 1], 34782, 30752),
+    (Config(16), 1, [8, 4, 2, 1], 480, 0),
+    (Config(64), 2, [32, 16, 8, 4, 2, 1], 2016, 0),
+    (Config(64, width=12, twiddle_width=14), 2, [32, 16, 8, 4, 2, 1], 1512, 0),
+    (Config(1024), 4, [512, 256, 128, 64, 32, 16, 8, 4, 2, 1], 32736, 0),
+    (Config(64, natural_order=True), 2, [32, 16, 8, 4, 2, 1], 2016, 1568),
+    (Config(32, width=9, natural_order=True), 2, [16, 8, 4, 2, 1], 558, 378),
+    (Config(1024, natural_order=True), 4, [512, 256, 128, 64, 32, 16, 8, 4, 2, 1], 32736, 30752),
 ]
 
 
