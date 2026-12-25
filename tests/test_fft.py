@@ -54,7 +54,7 @@ SEEDED_BUGS = [
     ("rotator_swaps_difference", "gf180fft_rotator", "w_diff = w_im - w_re", "w_diff = w_re - w_im"),
     ("rotator_sum_overflows", "gf180fft_rotator", "{i_re[WIDTH-1], i_re} + {i_im[WIDTH-1], i_im}",
      "$signed({i_re + i_im})"),
-    ("short_delay", "gf180fft_delay", "shift[WIDTH*DEPTH-1 -: WIDTH]", "shift[WIDTH-1:0]"),
+    ("short_delay", "gf180fft_delay", "words[WIDTH*(DEPTH+1)-1 -: WIDTH]", "words[WIDTH*2-1 -: WIDTH]"),
     ("ignores_receiver", "gf180fft_slice", "~o_valid | o_ready", "1'b1"),
     ("never_stops_sender", "gf180fft_slice", "i_ready <= ~next_full", "i_ready <= 1'b1"),
     ("half_speed", "gf180fft_slice", "i_ready <= ~next_full", "i_ready <= ~next_full & ~take"),

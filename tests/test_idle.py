@@ -2,8 +2,10 @@
 
 Synthesis puts a clock gate in front of each group of 8 or more bits with the
 same enable. So all these enables must stay low while there is nothing to do.
+No group may be too large, or its clock would come later than all the others.
 """
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -61,3 +63,26 @@ def test_needless_load_is_caught(tmp_path, name, module, old, new):
     path.write_text(source.replace(old, new))
     _, idle, _ = run(tmp_path, files)
     assert idle
+
+
+def test_clock_groups_are_small(tmp_path):
+    """A long delay line must be split into parts that have a clock gate each.
+
+    Like LibreLane, this keeps the modules that the settings name.
+    """
+    names = " ".join(str(file.relative_to(tmp_path)) for file in generate(Config(256), tmp_path))
+    settings = (tmp_path / "config.yaml").read_text()
+    kept = re.search(r"^SYNTH_KEEP_HIERARCHY_MODULES:\n((?:- .*\n)+)", settings, re.M)[1].replace("- ", "").split()
+    subprocess.run(
+        ["yowasp-yosys", "-q", "-p", f"read_verilog {names}; hierarchy -top fft256; "
+         f"setattr -mod -set keep_hierarchy 1 {' '.join(kept)}; proc; flatten; opt; techmap; opt -fast; "
+         "clockgate -pos GATE E:CLK:Q -min_net_size 8; opt_clean; write_json design.json"],
+        cwd=tmp_path, check=True,
+    )
+    cells = json.loads((tmp_path / "design.json").read_text())["modules"]["fft256"]["cells"].values()
+    registers = {cell["connections"]["Q"][0]: 0 for cell in cells if cell["type"] == "GATE"}
+    for cell in cells:
+        if cell["type"] == "$_DFF_P_" and cell["connections"]["C"][0] in registers:
+            registers[cell["connections"]["C"][0]] += 1
+    assert sum(registers.values()) > 255 * 32  # all the delay lines
+    assert max(registers.values()) <= 64 * 32

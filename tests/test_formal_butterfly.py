@@ -17,6 +17,7 @@ from test_formal import ROOT, SLICE, run_solver
 
 BUTTERFLY = ROOT / "rtl" / "gf180fft_butterfly.v"
 DELAY = ROOT / "rtl" / "gf180fft_delay.v"
+ENABLE = ROOT / "rtl" / "gf180fft_enable.v"
 PROPERTIES = ("offers_ok", "accepts_ok", "value_ok")
 
 ONE_SAMPLE = {"WIDTH": 16, "LOG2_DEPTH": 0, "ROTATE": 1}
@@ -74,7 +75,8 @@ SITUATIONS = {
 
 
 def solve(folder, options, butterfly=None, **values):
-    source = "".join([butterfly or BUTTERFLY.read_text(), DELAY.read_text(), SLICE.read_text()])
+    others = "".join(file.read_text() for file in (DELAY, ENABLE, SLICE))
+    source = (butterfly or BUTTERFLY.read_text()) + others
     return run_solver(folder, BUTTERFLY, values, options, source=source, prepare="opt; wreduce; share; opt -full;")
 
 

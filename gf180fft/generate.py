@@ -14,7 +14,8 @@ from model.fft import Config, twiddle_table
 
 LIBRARY = Path(__file__).resolve().parent.parent / "rtl"
 MODULES = (
-    "gf180fft_mul", "gf180fft_round", "gf180fft_rotator", "gf180fft_delay", "gf180fft_butterfly", "gf180fft_slice",
+    "gf180fft_mul", "gf180fft_round", "gf180fft_rotator", "gf180fft_delay", "gf180fft_enable", "gf180fft_butterfly",
+    "gf180fft_slice",
 )
 SRAM_MODULES = ("gf180fft_sram_delay", "gf180fft_sram")
 SRAM_STUBS = "gf180mcu_fd_ip_sram_stubs"
@@ -328,6 +329,10 @@ SYNTH_ABC_BUFFERING: true
 # less area than a multiplexer for each bit. The smallest clock gate is slow.
 SYNTH_CLOCKGATE_MIN_WIDTH: 8
 SYNTH_CLOCKGATE_POSEDGE_ICG: gf180mcu_fd_sc_mcu7t5v0__icgtp_4/E/CLK/Q
+# Each copy of an enable gets its own clock gate, so that no clock tree behind
+# a gate is much deeper than the others.
+SYNTH_KEEP_HIERARCHY_MODULES:
+- gf180fft_enable
 RUN_POST_GRT_DESIGN_REPAIR: true
 RUN_POST_GRT_RESIZER_TIMING: true
 
