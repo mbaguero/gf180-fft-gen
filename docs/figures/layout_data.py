@@ -181,6 +181,9 @@ def print_layout(folder):
     result["site_um"] = [step / units, (heights[1] - heights[0]) / units]
     corners = re.findall(r"\( (-?\d+) (-?\d+) \)", re.search(r"^DIEAREA (.*);", definition, re.M)[1])
     result["block_um"] = [abs(int(b) - int(a)) / units for a, b in zip(corners[0], corners[-1])]
+    power = folder / "power.json"
+    if power.exists():  # only FFTs have one
+        result["power"] = json.loads(power.read_text())
     print(f"{MARK} json {json.dumps(result)}")
 
     classes = classify(read_netlist(next(folder.glob("nl/*.nl.v")).read_text()))

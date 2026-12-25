@@ -6,6 +6,7 @@ Ubuntu can't read the foundry's cell models, so Yosys writes equivalent ones
 from the cell functions in the library's timing file.
 """
 
+import os
 import random
 import re
 import shutil
@@ -16,6 +17,7 @@ from gf180fft.generate import latency, reorder_delays
 from model.fft import transform
 
 HARNESS = Path(__file__).resolve().parent / "netlist_main.cpp"
+LIBRARY = "gf180mcu_fd_sc_mcu7t5v0"
 
 
 def frames_to_test(config, seed):
@@ -56,18 +58,23 @@ def stimulus(config, seed):
     return lines, outputs[:-held]
 
 
-def run_stream(sources, toplevel, config, build_dir, seed=1):
-    """Return the number of outputs that differ from the model, or raise."""
+def build(sources, toplevel, build_dir, *options, harness=HARNESS):
+    """Compile a design into a program, and return its path."""
     build_dir = Path(build_dir)
     build_dir.mkdir(parents=True, exist_ok=True)
     subprocess.run(
-        ["verilator", "--cc", "--exe", "--build", "-j", "2", "-Wno-fatal", "-Wno-lint", "--prefix", "Vdut",
-         "--top-module", toplevel, "--Mdir", str(build_dir / "obj"), *map(str, sources), str(HARNESS)],
+        ["verilator", "--cc", "--exe", "--build", "-j", "2", "-Wno-fatal", "-Wno-lint", "--prefix", "Vdut", *options,
+         "--top-module", toplevel, "--Mdir", str(build_dir / "obj"), *map(str, sources), str(harness)],
         check=True, stdout=subprocess.DEVNULL,
     )
+    return build_dir / "obj" / "Vdut"
+
+
+def run_stream(sources, toplevel, config, build_dir, seed=1):
+    """Return the number of outputs that differ from the model, or raise."""
     lines, want = stimulus(config, seed)
     result = subprocess.run(
-        [str(build_dir / "obj" / "Vdut"), str(seed), str(2 * latency(config))],
+        [str(build(sources, toplevel, build_dir)), str(seed), str(2 * latency(config))],
         input="\n".join(lines) + "\n", capture_output=True, text=True, check=True,
     )
     mask = (1 << config.width) - 1
@@ -93,8 +100,9 @@ endmodule
 """
 
 
-def cell_models(liberty, build_dir):
-    """Write Verilog models of a cell library from its timing file."""
+def cell_models(build_dir):
+    """Write Verilog models of the foundry's cells from their timing file under PDK_ROOT."""
+    liberty = Path(os.environ["PDK_ROOT"]) / "gf180mcuD" / "libs.ref" / LIBRARY / "lib" / f"{LIBRARY}__tt_025C_5v00.lib"
     build_dir = Path(build_dir)
     build_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy(liberty, build_dir / "cells.lib")
@@ -103,7 +111,7 @@ def cell_models(liberty, build_dir):
          "delete *__icgtp_*; write_verilog -noattr cells.v"],
         cwd=build_dir, check=True,
     )
-    gates = re.findall(r'cell ?\("?(\w+__icgtp_\d+)"?\)', Path(liberty).read_text())
+    gates = re.findall(r'cell ?\("?(\w+__icgtp_\d+)"?\)', liberty.read_text())
     with open(build_dir / "cells.v", "a") as models:
         models.writelines(CLOCK_GATE.format(name=name) for name in gates)
     return build_dir / "cells.v"

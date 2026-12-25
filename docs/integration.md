@@ -175,6 +175,16 @@ The last command says whether the layout is clean: timing in every corner, desig
 | `lib/` | Timing at the ports in each corner, for tools that don't use the netlist |
 | `metrics.json` | Area, timing and errors, as numbers |
 
+### Power
+
+```
+PDK_ROOT=<folder with gf180mcuD> python3 scripts/power.py build/fft64/runs/local/final
+```
+
+This estimates the power of the finished layout for a typical chip at 5 V and 25 °C, once with a random sample on every clock and once without samples. It simulates the netlist to count how often each pin switches, and includes the wires and the clock tree. The simulation leaves out glitches, which are short extra pulses inside the logic, so expect the real power to be somewhat higher. Weaker signals switch fewer bits and take less.
+
+Without samples, nearly all registers have their clock stopped, so an FFT takes little power while it waits.
+
 ### Together with your logic
 
 This project hasn't tried this yet. Start from a copy of `config.yaml` and `fft64.sdc`. Set `DESIGN_NAME` to your top module, add your files to `VERILOG_FILES`, and check `CLOCK_PORT` and `CLOCK_PERIOD`. The other settings were tuned for an FFT alone, so they may not suit your design. With SRAM, also put the FFT's instance name in front of each name under `instances`, as in `u_fft.u_stage0.u_delay`.
