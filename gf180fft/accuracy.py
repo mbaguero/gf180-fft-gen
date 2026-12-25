@@ -5,7 +5,7 @@ import math
 import random
 from dataclasses import replace
 
-from model.fft import transform
+from gf180fft.library import transform
 
 
 def exact_transform(samples):

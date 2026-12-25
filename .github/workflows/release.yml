@@ -1,9 +1,10 @@
 name: Release
 
 # Tests everything on one commit, builds every layout and the example chip, and
-# drafts a release that holds them. The owner reads the draft and publishes it,
-# and only then does GitHub create the tag. Start it by hand on main. On another
-# branch it does the same without the draft.
+# drafts a release that holds them and the generator. The version must be the one
+# in pyproject.toml. The owner reads the draft and publishes it, and only then
+# does GitHub create the tag. Start it by hand on main. On another branch it does
+# the same without the draft.
 on:
   workflow_dispatch:
     inputs:
@@ -15,12 +16,24 @@ permissions:
   contents: read
 
 jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Compare with the generator's version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: grep -xF "version = \"$VERSION\"" pyproject.toml
+
   checks:
     name: Checks
+    needs: version
     uses: ./.github/workflows/checks.yml
 
   nightly:
     name: Nightly
+    needs: version
     uses: ./.github/workflows/nightly.yml
 
   draft:
@@ -37,10 +50,12 @@ jobs:
           pattern: "{fft*,chip}-layout"
           path: layouts
       - run: python3 scripts/release.py layouts release
+      - name: Pack the generator for pip
+        run: pip wheel --no-deps --wheel-dir release .
       - name: Create the draft
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
         run: |
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "v$VERSION" \
-            --notes-file release/notes.md release/*.zip
+            --notes-file release/notes.md release/*.zip release/*.whl

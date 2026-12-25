@@ -2,7 +2,7 @@ import argparse
 import sys
 
 from gf180fft.generate import generate
-from model.fft import Config
+from gf180fft.library import Config
 
 
 def main():
