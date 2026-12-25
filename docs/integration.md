@@ -141,11 +141,13 @@ If you lay out the FFT together with your logic, these values apply to the pins 
 | --- | --- |
 | `rtl/` | The Verilog, for simulation and synthesis |
 | `test/` | A testbench and its data, to [simulate the FFT](#simulate-the-fft) |
-| `summary.json` | The latency, the scaling, the accuracy and what the design costs. No tool needs it |
+| `summary.json` | The latency, the scaling, the accuracy and what the design costs, with an estimate of its area. No tool needs it |
 | `config.yaml` | LibreLane settings that lay out the FFT as a block of its own. Its comments give the reasons |
 | `fft64.sdc` | The timing constraints. `config.yaml` points to it |
 | `pdn.tcl` | Only with [SRAM](../README.md#sram): the power straps over the macros. `config.yaml` points to it |
 | `stubs/` | Only with SRAM: stand-ins for the macros, for lint, simulation and synthesis. A layout doesn't use them |
+
+The area is an estimate of the finished block, in `estimated_area_mm2`. It holds for the default clock and the settings in `config.yaml`, and was within 10% of every layout so far.
 
 If your chip has two different FFTs, add the files that start with `gf180fft_` only once. They are the same in every folder. Two FFTs of the same size and direction also share names such as `fft64`, whatever their other options are. Rename one of them first.
 

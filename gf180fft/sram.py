@@ -70,6 +70,13 @@ def macro_instances(lines):
     return instances
 
 
+def macro_area(instances):
+    """Return the area in um2 that these macros take, with the gaps around them."""
+    return sum(
+        len(names) * (MACRO_WIDTH + MACRO_GAP) * (MACRO_HEIGHTS[words] + MACRO_GAP) for words, names in instances.items()
+    )
+
+
 def edit(text, old, new):
     """Replace text that must be there exactly once."""
     if text.count(old) != 1:

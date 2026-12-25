@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 
 from gf180fft.accuracy import signal_to_noise_db
+from gf180fft.area import ASPECT_RATIO, UTILIZATION, block_size
 from gf180fft.sram import (
     POWER_GRID, DelayLine, check_option, in_sram, macro_instances, macro_name, macro_settings, sram_butterfly, sram_reorder,
 )
@@ -19,7 +20,6 @@ INPUT_LATENCY = 1
 BUTTERFLY_LATENCY = 1
 ROTATOR_LATENCY = 6
 REORDER_LATENCY = 1
-ASPECT_RATIO = 1.5  # of a layout, height divided by width
 
 
 def module_name(config):
@@ -82,12 +82,17 @@ def delay_lines(config, sram):
 
 
 def cost(config, stage_lines, reorder_lines):
-    """Count the multipliers and delay lines. Twiddle tables and other registers are left out."""
+    """Estimate the area, and count the multipliers and delay lines.
+
+    The counts leave out the twiddle tables and other registers.
+    """
     def storage(lines):
         return ["sram" if line.in_sram else "flip-flops" for line in lines]
 
     macros = macro_instances(stage_lines + reorder_lines)
+    width, height = block_size(config, stage_lines + reorder_lines, macros)
     return {
+        "estimated_area_mm2": round(width * height / 1e6, 2),
         "complex_multipliers": sum(stage[0] == "rotator" for stage in plan_stages(config.points)),
         "stage_delay_samples": [line.samples for line in stage_lines],
         "stage_delay_storage": storage(stage_lines),
@@ -301,7 +306,7 @@ CLOCK_PERIOD: {1000 / clock_mhz:g} # {clock_mhz:g} MHz
 PNR_SDC_FILE: dir::{name}.sdc
 SIGNOFF_SDC_FILE: dir::{name}.sdc
 
-FP_CORE_UTIL: 50
+FP_CORE_UTIL: {100 * UTILIZATION:g}
 FP_ASPECT_RATIO: {ASPECT_RATIO} # like a quarter-size wafer.space slot
 PL_TARGET_DENSITY_PCT: 60
 
