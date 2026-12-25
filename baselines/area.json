@@ -1,9 +1,11 @@
 {
-  "multiplier": {"design__die__area": 175715, "design__instance__area__stdcell": 87957.3},
-  "fft16": {"design__die__area": 495378, "design__instance__area__stdcell": 294304},
-  "fft32": {"design__die__area": 858820, "design__instance__area__stdcell": 517325},
-  "fft64": {"design__die__area": 1061260, "design__instance__area__stdcell": 648831},
-  "fft64-natural": {"design__die__area": 1292210, "design__instance__area__stdcell": 799962},
-  "fft128": {"design__die__area": 1625110, "design__instance__area__stdcell": 1004550},
-  "fft256": {"design__die__area": 2238890, "design__instance__area__stdcell": 1423470}
+  "multiplier": {"design__die__area": 175204, "design__instance__area__stdcell": 85887.2},
+  "fft16": {"design__die__area": 506608, "design__instance__area__stdcell": 300097},
+  "fft32": {"design__die__area": 879596, "design__instance__area__stdcell": 529329},
+  "fft64": {"design__die__area": 1079130, "design__instance__area__stdcell": 657539},
+  "fft64-natural": {"design__die__area": 1309530, "design__instance__area__stdcell": 812259},
+  "fft64-24bit": {"design__die__area": 1908280, "design__instance__area__stdcell": 1218860},
+  "fft128": {"design__die__area": 1656310, "design__instance__area__stdcell": 1026980},
+  "fft256": {"design__die__area": 2262760, "design__instance__area__stdcell": 1425610},
+  "fft512": {"design__die__area": 3647310, "design__instance__area__stdcell": 2333450}
 }

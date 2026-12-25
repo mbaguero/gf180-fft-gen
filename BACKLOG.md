@@ -4,10 +4,10 @@ The builder agent takes the first item under "Ready". Reorder the list to change
 
 ## Ready
 
-1. **Take 512 points through layout.** By area, its delay lines stay in flip-flops. Done when its layout is clean at 40 MHz and its finished netlist matches the model. Report the area and run time.
-2. **Take 1024 points with SRAM through layout.** The limits in the generated `.sdc` file leave room for the macros' clock pins. Done when its layout is clean at 40 MHz and its finished netlist matches the model. Report the area and run time.
-3. **Reach 40 MHz with 20 and 24-bit samples.** At 20 bits, a trial layout of 64 points missed it by 0.09 ns in the sums after the multipliers. Done when layouts of 64 points at both widths are clean at 40 MHz, with the same results as before.
-4. **Take 1024 points in natural order through layout.** The delay lines that put the results in order need more SRAM. Done when its layout is clean at 40 MHz and its finished netlist matches the model.
+1. **Take 1024 points with SRAM through layout.** The limits in the generated `.sdc` file leave room for the macros' clock pins. Done when its layout is clean at 40 MHz and its finished netlist matches the model. Report the area and run time.
+2. **Take 1024 points in natural order through layout.** The delay lines that put the results in order need more SRAM. Done when its layout is clean at 40 MHz and its finished netlist matches the model.
+3. **Install the generator with pip.** Today it runs only from a copy of this repository. Done when `pip install` from GitHub gives a `gf180fft` command that works in any folder, and a test shows that it writes the same files as the repository's copy.
+4. **Leave the top metal free with SRAM too.** Straps over the macros use Metal5, so a chip can't run its own across the block there. Done when 1024 points are clean without Metal5, or when it is clear and written down why that can't work.
 
 ## Later, needs the owner first
 
