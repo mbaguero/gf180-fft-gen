@@ -75,6 +75,28 @@ New samples push the results out. Once a frame is in, only its first result leav
 - The FFT takes nothing during reset, although `i_ready` is high then. Keep `i_valid` low, or let your sender see `i_ready & ~rst`.
 - Results that are still inside are lost.
 
+## Simulate the FFT
+
+Each generated folder holds a testbench with test data from the reference model. It streams frames through the FFT, first at full speed and then with random gaps and stalls, and compares every result. This runs it in Icarus Verilog:
+
+```
+python3 -m gf180fft --points 64 --output build/fft64
+cd build/fft64
+iverilog -g2005 -o test/fft64_tb test/fft64_tb.v rtl/*.v
+vvp test/fft64_tb
+```
+
+The last line that it prints starts with PASS or FAIL. With SRAM, add `stubs/*.v` to the files.
+
+The testbench also takes the netlist of a [finished layout](#what-comes-out), together with the foundry's models of the cells. This checks the logic and ignores the delays, and takes some minutes:
+
+```
+MODELS=<folder with gf180mcuD>/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu7t5v0/verilog
+iverilog -g2005 -DFUNCTIONAL -o test/netlist_tb test/fft64_tb.v runs/local/final/nl/fft64.nl.v \
+  $MODELS/primitives.v $MODELS/gf180mcu_fd_sc_mcu7t5v0.v
+vvp test/netlist_tb
+```
+
 ## Example
 
 [examples/fft_autoflush.v](../examples/fft_autoflush.v) follows all of these rules. It wraps a 64-point FFT and has the same ports, plus one that says which frequency each result belongs to. When the sender pauses after a frame, it flushes the FFT in the second way, so the last results come out by themselves. It also takes its reset from a pin.
@@ -114,6 +136,7 @@ If you lay out the FFT together with your logic, these values apply to the pins 
 | File | What it is for |
 | --- | --- |
 | `rtl/` | The Verilog, for simulation and synthesis |
+| `test/` | A testbench and its data, to [simulate the FFT](#simulate-the-fft) |
 | `summary.json` | The latency, the scaling and what the design costs. No tool needs it |
 | `config.yaml` | LibreLane settings that lay out the FFT as a block of its own. Its comments give the reasons |
 | `fft64.sdc` | The timing constraints. `config.yaml` points to it |

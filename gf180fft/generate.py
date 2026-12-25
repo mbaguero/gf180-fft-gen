@@ -7,6 +7,7 @@ from pathlib import Path
 from gf180fft.sram import (
     POWER_GRID, DelayLine, check_option, in_sram, macro_instances, macro_name, macro_settings, sram_butterfly, sram_reorder,
 )
+from gf180fft.testbench import testbench
 from model.fft import Config, twiddle_table
 
 LIBRARY = Path(__file__).resolve().parent.parent / "rtl"
@@ -426,6 +427,10 @@ def generate(config: Config, output, clock_mhz=40.0, sram="auto"):
     modules = [*generated, *library]
     (output / "config.yaml").write_text(layout_config(config, clock_mhz, modules, macros))
     (output / f"{name}.sdc").write_text(CONSTRAINTS)
+    (output / "test").mkdir()
+    held = config.points - 1 + sum(reorder_delays(config))
+    for file, text in testbench(config, name, held, bool(macros)).items():
+        (output / "test" / file).write_text(text)
     summary = {
         "module": name,
         "points": config.points,
