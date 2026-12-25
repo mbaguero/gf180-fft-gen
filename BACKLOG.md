@@ -11,5 +11,7 @@ The builder agent takes the first item under "Ready". Reorder the list to change
 
 ## Later, needs the owner first
 
-- Add a narrower interface, because a chip has too few pins for full-speed streaming.
-- Build a full-chip example that passes the wafer.space precheck.
+- Add options for the scaling and rounding of each stage. This changes the reference model.
+- Rotate by multiples of 45° without a full multiplier (radix-2³). That saves about a tenth of the area, but changes the last bits of the results.
+- Leave out registers that a 40 MHz clock doesn't need. That saves about 5% at 64 points, but leaves less slack.
+- Add a mode with one butterfly and one memory, for slow signals. It takes far less area and many more clocks.

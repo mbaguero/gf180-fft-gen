@@ -59,7 +59,7 @@ def stimulus(config, seed):
 
 
 def build(sources, toplevel, build_dir, *options, harness=HARNESS):
-    """Compile a design into a program, and return its path."""
+    """Compile a design into a program that `stream` can run, or another harness, and return the program's path."""
     build_dir = Path(build_dir)
     build_dir.mkdir(parents=True, exist_ok=True)
     subprocess.run(
@@ -70,22 +70,21 @@ def build(sources, toplevel, build_dir, *options, harness=HARNESS):
     return build_dir / "obj" / "Vdut"
 
 
+def stream(program, lines, drain, seed=1):
+    """Return the results (first, re, im) after the last reset. The parts are unsigned."""
+    result = subprocess.run(
+        [str(program), str(seed), str(drain)],
+        input="\n".join(lines) + "\n", capture_output=True, text=True, check=True,
+    )
+    return [tuple(map(int, line.split())) for line in result.stdout.splitlines()]
+
+
 def run_stream(sources, toplevel, config, build_dir, seed=1):
     """Return the number of outputs that differ from the model, or raise."""
     lines, want = stimulus(config, seed)
-    result = subprocess.run(
-        [str(build(sources, toplevel, build_dir)), str(seed), str(2 * latency(config))],
-        input="\n".join(lines) + "\n", capture_output=True, text=True, check=True,
-    )
+    got = stream(build(sources, toplevel, build_dir), lines, 2 * latency(config), seed)
     mask = (1 << config.width) - 1
-
-    def signed(value):
-        return value - (mask + 1) if value > mask >> 1 else value
-
-    got = []
-    for line in result.stdout.splitlines():
-        first, re, im = map(int, line.split())
-        got.append((first, signed(re), signed(im)))
+    want = [(first, re & mask, im & mask) for first, re, im in want]
     return abs(len(got) - len(want)) + sum(g != w for g, w in zip(got, want))
 
 

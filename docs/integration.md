@@ -92,7 +92,7 @@ vvp test/fft64_tb
 
 The last line that it prints starts with PASS or FAIL. With SRAM, add `stubs/*.v` to the files.
 
-The testbench also takes the netlist of a [finished layout](#what-comes-out), together with the foundry's models of the cells. This checks the logic and ignores the delays, and takes some minutes:
+The testbench also takes the netlist of a [finished layout](#what-comes-out), together with the foundry's models of the cells. This checks the logic and ignores the delays. For 64 points it takes about 10 minutes:
 
 ```
 MODELS=<folder with gf180mcuD>/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu7t5v0/verilog
@@ -189,11 +189,11 @@ Without samples, nearly all registers have their clock stopped, so an FFT takes 
 
 ### Together with your logic
 
-This project hasn't tried this yet. Start from a copy of `config.yaml` and `fft64.sdc`. Set `DESIGN_NAME` to your top module, add your files to `VERILOG_FILES`, and check `CLOCK_PORT` and `CLOCK_PERIOD`. The other settings were tuned for an FFT alone, so they may not suit your design. With SRAM, also put the FFT's instance name in front of each name under `instances`, as in `u_fft.u_stage0.u_delay`.
+The [example chip](../examples/chip/README.md) does this. Its core is one layout with an FFT, the logic for the pins and a self-test. Start from a copy of `config.yaml` and `fft64.sdc`. Set `DESIGN_NAME` to your top module, add your files to `VERILOG_FILES`, and check `CLOCK_PORT` and `CLOCK_PERIOD`. The other settings were tuned for an FFT alone, so they may not suit your design. With SRAM, also put the FFT's instance name in front of each name under `instances`, as in `u_fft.u_stage0.u_delay`.
 
 ### As a finished block in a chip
 
-This project hasn't tried this yet either. What follows comes from LibreLane's guides to [macros](https://github.com/librelane/librelane/blob/3.1.0/docs/source/usage/using_macros.md) and [power grids](https://github.com/librelane/librelane/blob/3.1.0/docs/source/usage/pdn.md). The [wafer.space template](https://github.com/wafer-space/gf180mcu-project-template) shows a whole chip with macros in it.
+This project hasn't tried this yet. What follows comes from LibreLane's guides to [macros](https://github.com/librelane/librelane/blob/3.1.0/docs/source/usage/using_macros.md) and [power grids](https://github.com/librelane/librelane/blob/3.1.0/docs/source/usage/pdn.md). The [wafer.space template](https://github.com/wafer-space/gf180mcu-project-template) shows a whole chip with macros in it.
 
 1. **Leave the top metal to the chip.** The settings in `config.yaml` put power straps on Metal4 and Metal5, but the chip's own straps need to cross the block on Metal5. Add these lines before you lay out the block. No layout has been run with them.
 
@@ -222,4 +222,4 @@ This project hasn't tried this yet either. What follows comes from LibreLane's g
 
 3. **Check the timing of the whole chip, above all hold at the FFT's inputs.** The block expects them to change 5 ns after the clock edge, but a flip-flop next to it changes much sooner. LibreLane finds such errors only if it has `nl` and `spef`, or `lib`. Otherwise it treats the block as a black box.
 
-4. **Keep the FFT's signals inside the chip.** At 16 bits it has 71 of them, more than the template has pads for.
+4. **Keep the FFT's signals inside the chip.** At 16 bits it has 71 of them, more than the template has pads for. The [example chip](../examples/chip/README.md) sends every sample in two halves instead.

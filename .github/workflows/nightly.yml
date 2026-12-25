@@ -47,3 +47,7 @@ jobs:
           {"name": "fft128", "options": "--points 128"},
           {"name": "fft256", "options": "--points 256"}
         ]
+
+  chip:
+    name: Chip
+    uses: ./.github/workflows/chip.yml
