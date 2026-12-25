@@ -72,6 +72,9 @@ jobs:
           else
             GL_NETLIST=$netlist python3 -m pytest tests/test_multiplier.py -k gate_level
           fi
+      - name: Print the data for the README's figures
+        continue-on-error: true
+        run: python3 docs/figures/layout_data.py print "$FOLDER/runs/ci/final"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
