@@ -75,6 +75,10 @@ New samples push the results out. Once a frame is in, only its first result leav
 - The FFT takes nothing during reset, although `i_ready` is high then. Keep `i_valid` low, or let your sender see `i_ready & ~rst`.
 - Results that are still inside are lost.
 
+## Accuracy
+
+`summary.json` gives the signal-to-noise ratio of the results as `snr_db`, for random samples at 70% of full scale. The generator measures it with the reference model, which the Verilog matches bit for bit. The rounding errors hardly depend on the level, so a signal at half of that level gets about 6 dB less.
+
 ## Simulate the FFT
 
 Each generated folder holds a testbench with test data from the reference model. It streams frames through the FFT, first at full speed and then with random gaps and stalls, and compares every result. This runs it in Icarus Verilog:
@@ -137,7 +141,7 @@ If you lay out the FFT together with your logic, these values apply to the pins 
 | --- | --- |
 | `rtl/` | The Verilog, for simulation and synthesis |
 | `test/` | A testbench and its data, to [simulate the FFT](#simulate-the-fft) |
-| `summary.json` | The latency, the scaling and what the design costs. No tool needs it |
+| `summary.json` | The latency, the scaling, the accuracy and what the design costs. No tool needs it |
 | `config.yaml` | LibreLane settings that lay out the FFT as a block of its own. Its comments give the reasons |
 | `fft64.sdc` | The timing constraints. `config.yaml` points to it |
 | `pdn.tcl` | Only with [SRAM](../README.md#sram): the power straps over the macros. `config.yaml` points to it |

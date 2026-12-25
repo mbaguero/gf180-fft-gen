@@ -4,6 +4,7 @@ import json
 import shutil
 from pathlib import Path
 
+from gf180fft.accuracy import signal_to_noise_db
 from gf180fft.sram import (
     POWER_GRID, DelayLine, check_option, in_sram, macro_instances, macro_name, macro_settings, sram_butterfly, sram_reorder,
 )
@@ -440,6 +441,7 @@ def generate(config: Config, output, clock_mhz=40.0, sram="auto"):
         "interface": "ready/valid",
         "output_order": "natural" if config.natural_order else "bit-reversed",
         "scaling": f"1/{config.points}",
+        "snr_db": round(signal_to_noise_db(config), 1),
         "latency_clocks": latency(config),
         **cost(config, stage_lines, reorder_lines),
         "clock_mhz": clock_mhz,
