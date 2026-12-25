@@ -56,6 +56,33 @@ def test_design_without_a_recorded_area_can_be_tried(tmp_path, monkeypatch):
     assert not layout_passes(tmp_path, monkeypatch, {**AREAS, "route__drc_errors": 1}, design="new")
 
 
+PAD = "Metal5 maximum width without slots < 6000 (MSLOTMT.1)"
+OTHER = "Metal5 width < 88 (MT.1)"
+
+
+@pytest.mark.parametrize("passes,errors", [
+    (True, []),
+    (True, [(PAD, "10 10 90 90"), (PAD, "910 500 990 580")]),
+    (False, [(PAD, "10 10 90 90"), (OTHER, "10 10 90 90")]),  # another rule
+    (False, [(PAD, "10 10 90 90"), (PAD, "500 500 580 580")]),  # inside the core
+    (False, [(PAD, "60 500 101 580")]),  # reaches into the core
+])
+def test_only_errors_in_bond_pads_are_left_out(tmp_path, passes, errors):
+    lines = ["chip_top", "-" * 40]
+    for rule in dict.fromkeys(rule for rule, _ in errors):
+        boxes = [" " + " ".join(f"{number}.000um" for number in box.split()) for name, box in errors if name == rule]
+        lines += [rule, "-" * 40, *boxes, "-" * 40]
+    report, metrics = tmp_path / "drc.magic.rpt", tmp_path / "metrics.json"
+    report.write_text("\n".join([*lines, f"[INFO] COUNT: {len(errors)}", "[INFO] Should be divided by 3 or 4", ""]))
+    found = {**CLEAN, "design__core__bbox": "100 100 900 900", "magic__drc_error__count": len(errors)}
+    metrics.write_text(json.dumps(found))
+    assert (check_layout.main(metrics, magic_report=report) == 0) == passes
+    # Without the report, and with the report of another run, every error counts.
+    assert (check_layout.main(metrics) == 0) == (not errors)
+    metrics.write_text(json.dumps({**found, "magic__drc_error__count": len(errors) + 1}))
+    assert check_layout.main(metrics, magic_report=report) == 1
+
+
 def test_every_design_in_the_workflows_has_a_recorded_area():
     """Otherwise its growth would go unnoticed."""
     workflows = (ROOT / ".github" / "workflows" / f"{name}.yml" for name in ("checks", "nightly"))
