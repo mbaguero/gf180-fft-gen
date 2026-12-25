@@ -3,7 +3,7 @@
 import math
 import random
 
-from model.fft import transform
+from gf180fft.library import transform
 
 
 def frames_to_try(config):

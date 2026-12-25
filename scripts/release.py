@@ -45,6 +45,9 @@ def notes(results):
         rows.append((name, *(f"{values[key] * scale:.2f}" if key in values else "" for key, scale in COLUMNS.values())))
     table = "\n".join(f"| {' | '.join(row)} |" for row in rows)
     return f"""\
+The `.whl` file is the generator. `pip install` it to get the `gf180fft` command.
+Each `.zip` file holds one of these layouts.
+
 Every layout below is clean: timing at 40 MHz in all nine corners, design rules,
 antennas, and the match between layout and netlist. Each finished netlist also
 gives the reference model's results in simulation. A slack is the time left over

@@ -6,13 +6,12 @@ from pathlib import Path
 
 from gf180fft.accuracy import signal_to_noise_db
 from gf180fft.area import ASPECT_RATIO, UTILIZATION, block_size
+from gf180fft.library import RTL, Config, twiddle_table
 from gf180fft.sram import (
     POWER_GRID, DelayLine, check_option, in_sram, macro_instances, macro_name, macro_settings, sram_butterfly, sram_reorder,
 )
 from gf180fft.testbench import testbench
-from model.fft import Config, twiddle_table
 
-LIBRARY = Path(__file__).resolve().parent.parent / "rtl"
 MODULES = (
     "gf180fft_mul", "gf180fft_round", "gf180fft_rotator", "gf180fft_delay", "gf180fft_enable", "gf180fft_butterfly",
     "gf180fft_slice",
@@ -156,13 +155,13 @@ def generated_modules(config, stage_lines, reorder_lines):
             parameters = [("WIDTH", width), ("LOG2_DEPTH", stage[1]), ("ROTATE", stage[2])]
             if f"u_stage{index}.u_delay" in lines_in_sram:
                 module = "gf180fft_sram_butterfly"
-                modules[module] = sram_butterfly((LIBRARY / "gf180fft_butterfly.v").read_text())
+                modules[module] = sram_butterfly((RTL / "gf180fft_butterfly.v").read_text())
         elif stage[0] == "reorder":
             module = "gf180fft_reorder"
             parameters = [("WIDTH", width), ("LOG2_POINTS", stage[1])]
             if swaps_in_sram:
                 module = "gf180fft_sram_reorder"
-                modules[module] = sram_reorder((LIBRARY / "gf180fft_reorder.v").read_text())
+                modules[module] = sram_reorder((RTL / "gf180fft_reorder.v").read_text())
                 parameters.append(("SRAM_SWAPS", swaps_in_sram))
         else:
             size = stage[1]
@@ -479,10 +478,10 @@ def generate(config: Config, output, clock_mhz=40.0, sram="auto"):
     if macros:
         library += SRAM_MODULES
         (output / "stubs").mkdir()
-        shutil.copy(LIBRARY / f"{SRAM_STUBS}.v", output / "stubs")
+        shutil.copy(RTL / f"{SRAM_STUBS}.v", output / "stubs")
         (output / "pdn.tcl").write_text(POWER_GRID)
     for module in library:
-        shutil.copy(LIBRARY / f"{module}.v", rtl)
+        shutil.copy(RTL / f"{module}.v", rtl)
     modules = [*generated, *library]
     (output / "config.yaml").write_text(layout_config(config, clock_mhz, modules, macros))
     (output / f"{name}.sdc").write_text(CONSTRAINTS)

@@ -19,6 +19,9 @@ sys.path.insert(0, str(ROOT))
 from gf180fft.generate import latency, plan_stages
 from model.fft import Config
 
+# How a design differs from the default one, by the end of its name.
+VARIANTS = {"": "", "-natural": ", natural order", "-24bit": ", 24 bits"}
+
 
 def markdown(header, rows):
     lines = [header, ["---"] * len(header), *rows]
@@ -26,16 +29,12 @@ def markdown(header, rows):
 
 
 def fft_layouts():
-    """Return {(points, natural order): results} of the finished layouts."""
+    """Return {(points, variant): results} of the finished layouts."""
     layouts = {}
     for path in (HERE / "data").glob("fft*.json"):
-        name = re.fullmatch(r"fft(\d+)(-natural)?", path.stem)
-        layouts[int(name[1]), bool(name[2])] = json.loads(path.read_text())
+        points, end = re.fullmatch(r"fft(\d+)(.*)", path.stem).groups()
+        layouts[int(points), VARIANTS[end]] = json.loads(path.read_text())
     return dict(sorted(layouts.items()))
-
-
-def design_name(points, natural_order):
-    return f"{points}, natural order" if natural_order else str(points)
 
 
 def layouts():
@@ -43,12 +42,12 @@ def layouts():
         ["Points", "Block (mm²)", "Size (mm)", "Setup slack (ns)", "Hold slack (ns)"],
         [
             [
-                design_name(*design),
+                f"{points}{variant}",
                 f"{layout['block_um2'] / 1e6:.2f}",
-                " × ".join(f"{side / 1000:.2f}" for side in layout["block_um"]),
+                "\N{NO-BREAK SPACE}×\N{NO-BREAK SPACE}".join(f"{side / 1000:.2f}" for side in layout["block_um"]),
                 *(f"{min(layout[check].values()):.2f}" for check in ("setup_ns", "hold_ns")),
             ]
-            for design, layout in fft_layouts().items()
+            for (points, variant), layout in fft_layouts().items()
         ],
     )
 
@@ -57,8 +56,8 @@ def power():
     return markdown(
         ["Points", "Busy (mW)", "Idle (mW)", "Energy per frame (nJ)"],
         [
-            [design_name(*design), *(f"{layout['power'][value]:.0f}" for value in ("busy_mw", "idle_mw", "frame_nj"))]
-            for design, layout in fft_layouts().items() if "power" in layout
+            [f"{points}{variant}", *(f"{layout['power'][value]:.0f}" for value in ("busy_mw", "idle_mw", "frame_nj"))]
+            for (points, variant), layout in fft_layouts().items()
         ],
     )
 
