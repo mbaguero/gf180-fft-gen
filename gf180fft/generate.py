@@ -345,6 +345,12 @@ meta:
     +OpenROAD.RepairDesignPostGRT-1: OpenROAD.ResizerTimingPostGRT
     # The first antenna repair is lost when the steps above choose new routes.
     -OpenROAD.DetailedRouting: OpenROAD.RepairAntennasPostGRT
+    # A step that has added a diode goes on rerouting until its last round, even
+    # with no violation left. Several short steps don't waste that time.
+    +OpenROAD.RepairAntennasPostDRT: OpenROAD.RepairAntennasPostDRT
+    +OpenROAD.RepairAntennasPostDRT-1: OpenROAD.RepairAntennasPostDRT
+    +OpenROAD.RepairAntennasPostDRT-2: OpenROAD.RepairAntennasPostDRT
+    +OpenROAD.RepairAntennasPostDRT-3: OpenROAD.RepairAntennasPostDRT
 
 DESIGN_NAME: {name}
 VERILOG_FILES:
@@ -381,19 +387,27 @@ SYNTH_KEEP_HIERARCHY_MODULES:
 RUN_POST_GRT_DESIGN_REPAIR: true
 RUN_POST_GRT_RESIZER_TIMING: true
 
-# Delay cells must not be used as ordinary buffers. The other gates switch too
-# slowly for the slew target below even with one small load, so each repair
-# would add another buffer behind them without fixing anything.
+# Delay cells must not be used as ordinary buffers. The other gates are the
+# library's weakest. Behind less than 160 um of wire they switch too slowly, so
+# one small detour of the router can break the limit.
 EXTRA_EXCLUDED_CELLS:
 - gf180mcu_fd_sc_mcu7t5v0__dly*
 - gf180mcu_fd_sc_mcu7t5v0__oai33_*
 - gf180mcu_fd_sc_mcu7t5v0__oai32_1
+- gf180mcu_fd_sc_mcu7t5v0__oai31_1
 - gf180mcu_fd_sc_mcu7t5v0__oai222_1
 - gf180mcu_fd_sc_mcu7t5v0__aoi222_1
+- gf180mcu_fd_sc_mcu7t5v0__aoi221_1
+- gf180mcu_fd_sc_mcu7t5v0__aoi211_1
+- gf180mcu_fd_sc_mcu7t5v0__nor4_1
+- gf180mcu_fd_sc_mcu7t5v0__nor3_1
 
 # Clock buffers may drive larger loads than other cells, as {name}.sdc says. So
-# the tree needs few of them, and the clock arrives sooner.
+# the tree needs few of them, and the clock arrives sooner. Behind a clock gate,
+# OpenROAD uses the root buffer for the leaves too. The library's largest wastes
+# area there, and a smaller one than this makes the clock arrive too unevenly.
 MAX_FANOUT_CONSTRAINT: 30
+CTS_ROOT_BUFFER: gf180mcu_fd_sc_mcu7t5v0__clkbuf_8
 CTS_MAX_CAP: 0.4
 CTS_DISTANCE_BETWEEN_BUFFERS: 400
 CTS_CLK_MAX_WIRE_LENGTH: 0 # the limit adds ordinary buffers, which are too weak
@@ -442,10 +456,14 @@ GRT_RESIZER_HOLD_SLACK_MARGIN: 0.15
 
 # The first routes of larger FFTs don't quite fit, but the final ones do.
 GRT_ALLOW_CONGESTION: true
+# The router would put nearly all vertical wires on Metal2. Long ones break the
+# antenna rule there, and others take detours that make their signals too slow.
+# With only 40% of its tracks to plan with, it uses Metal4 too.
+GRT_LAYER_ADJUSTMENTS: [0, 0.6, 0, 0, 0] # Metal1 to Metal5
 
-# Each round adds antenna diodes and reroutes, which can expose another net.
-# The rounds stop early once none is left. The default of 3 was too few.
-DRT_ANTENNA_REPAIR_ITERS: 10
+# Each round adds antenna diodes and reroutes, which can expose another net. This
+# allows for ten rounds, two in each of the steps above. Three were too few.
+DRT_ANTENNA_REPAIR_ITERS: 2
 """
     return settings + macro_settings(macros, ASPECT_RATIO) if macros else settings
 

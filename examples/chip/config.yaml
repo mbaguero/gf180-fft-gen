@@ -11,6 +11,10 @@ meta:
     +OpenROAD.ResizerTimingPostGRT: OpenROAD.RepairDesignPostGRT
     +OpenROAD.RepairDesignPostGRT-1: OpenROAD.ResizerTimingPostGRT
     -OpenROAD.DetailedRouting: OpenROAD.RepairAntennasPostGRT
+    +OpenROAD.RepairAntennasPostDRT: OpenROAD.RepairAntennasPostDRT
+    +OpenROAD.RepairAntennasPostDRT-1: OpenROAD.RepairAntennasPostDRT
+    +OpenROAD.RepairAntennasPostDRT-2: OpenROAD.RepairAntennasPostDRT
+    +OpenROAD.RepairAntennasPostDRT-3: OpenROAD.RepairAntennasPostDRT
 
 CLOCK_PERIOD: 25 # 40 MHz
 # A clock gate delays its registers' clock by up to 2.3 ns, which the outputs have
