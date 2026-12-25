@@ -15,16 +15,14 @@ from test_formal import ROOT, run_solver
 SRAM_DELAY = ROOT / "rtl" / "gf180fft_sram_delay.v"
 PROPERTIES = ("word_ok", "memory_ok", "count_ok", "place_ok")
 
-# Every length of 127 or more that a generated FFT can hold, at every width that
-# goes with it. A butterfly stage stores one more bit in each part.
+# Every length of 127 or more that a generated FFT can hold, at every width.
 SHORTEST = 127
 STAGE_DEPTHS = sorted({1 << stage[1] for stage in plan_stages(1024) if stage[0] == "butterfly" and 1 << stage[1] >= SHORTEST})
 REORDER_DEPTHS = sorted({
     depth for points in (256, 512, 1024) for depth in reorder_delays(Config(points, natural_order=True))
     if depth >= SHORTEST
 })
-PROVEN = [(depth, 2 * (width + 1)) for depth in STAGE_DEPTHS for width in range(8, 25)]
-PROVEN += [(depth, 2 * width) for depth in REORDER_DEPTHS for width in range(8, 25)]
+PROVEN = [(depth, 2 * width) for depth in (*STAGE_DEPTHS, *REORDER_DEPTHS) for width in range(8, 25)]
 
 # The bugs below are seeded in lines of 4 or 5. The slowest takes 8 clocks to show.
 MAX_STEPS = 10
@@ -42,7 +40,7 @@ SEEDED_BUGS = [
     ("first_word_ignores_gap", "word_ok", 4, "if (en) first", "first"),
     ("input_register_ignores_gap", "word_ok", 5, "if (en) held", "held"),
     # Random data would almost never show this one.
-    ("spoils_one_value", "word_ok", 4, "{first, in}", "{first ^ (first == 34'h2600dcafe), in}"),
+    ("spoils_one_value", "word_ok", 4, "{first, in}", "{first ^ (first == 32'h600dcafe), in}"),
     ("reset_keeps_full", "memory_ok", 4, "            full   <= 1'b0;\n", ""),
     ("reads_too_early", "memory_ok", 4, "& ~second & full;", "& ~second;"),
     ("reads_and_writes_at_once", "memory_ok", 4, "en & ~second & full;", "en & full;"),
@@ -79,7 +77,7 @@ SITUATIONS = {
 }
 
 
-def solve(folder, options, source=None, depth=4, width=34, prepare=""):
+def solve(folder, options, source=None, depth=4, width=32, prepare=""):
     return run_solver(folder, SRAM_DELAY, {"WIDTH": width, "DEPTH": depth}, options, source=source, prepare=prepare)
 
 

@@ -7,7 +7,7 @@ from dataclasses import asdict
 
 import pytest
 from gf180fft.generate import generate, module_name
-from model.fft import Config
+from model.fft import Config, twiddle_table
 from simulation import simulate, stand_ins
 
 TEST_COUNT = 11
@@ -28,22 +28,35 @@ CONFIGS = [
 # Each entry is (name, file, text in that file, replacement). Every one must be
 # caught by the 64-point tests. Bugs in the reorder buffer run in natural order.
 SEEDED_BUGS = [
-    ("turn_by_plus_j", "gf180fft_butterfly", "add(a_im, b_im, turn)", "add(a_im, b_im, ~turn)"),
+    ("input_never_stops_sender", "fft64", "i_ready = ~in_valid | ready[0]", "i_ready = 1'b1"),
+    ("input_at_half_speed", "fft64", "i_ready = ~in_valid | ready[0]", "i_ready = ~in_valid"),
+    ("input_ignores_gaps", "fft64", "in_valid <= i_valid", "in_valid <= 1'b1"),
+    ("input_forgets_waiting_sample", "fft64", "if (i_ready) begin", "begin"),
+    # This register clears at power-up, but not at a later reset.
+    ("input_survives_reset", "fft64", "if (rst) in_valid <= 1'b0", "if (rst) in_valid <= in_valid === 1'b1"),
+    ("turn_by_plus_j", "gf180fft_butterfly", "turn ? minus_im : plus_im", "turn ? plus_im : minus_im"),
     ("no_turn", "gf180fft_butterfly", "(ROTATE != 0) && count[COUNT_WIDTH-1]", "1'b0"),
-    ("round_half_up", "gf180fft_butterfly", "x[0] & x[1] & ~(", "x[0] & ~("),
-    ("butterfly_wraps", "gf180fft_butterfly", "x[1] & ~(~x[WIDTH] & (&x[WIDTH-1:1]))", "x[1]"),
+    ("sum_rounds_half_up", "gf180fft_butterfly", "half_sum = {x[WIDTH:2], x[1] & x[0]}", "half_sum = x[WIDTH:1]"),
+    ("difference_rounds_half_up", "gf180fft_butterfly", "? {x[WIDTH:2], x[1] & x[0]}", "? x[WIDTH:1]"),
+    ("butterfly_wraps", "gf180fft_butterfly", "x[WIDTH+1] == x[WIDTH]", "1'b1"),
     ("output_too_early", "gf180fft_butterfly", "i_valid & (primed | second_half)", "i_valid"),
     ("ignores_gaps", "gf180fft_butterfly", ".en    (take)", ".en    (1'b1)"),
+    # These two registers clear at power-up, but not at a later reset.
+    ("reset_keeps_position", "gf180fft_butterfly", "count  <= {COUNT", "if (^count === 1'bx) count <= {COUNT"),
+    ("reset_keeps_output_on", "gf180fft_butterfly", "primed <= 1'b0", "if (primed === 1'bx) primed <= 1'b0"),
     ("rotator_truncates", "gf180fft_rotator", "x[FRACTION-1] & (x[FRACTION] | (|x[FRACTION-2:0]))", "1'b0"),
     ("rotator_wraps", "gf180fft_rotator", "x[WIDTH+2:WIDTH-1] == {4{x[WIDTH+2]}}", "1'b1"),
-    ("rotator_conjugates", "gf180fft_rotator", "re_re} - {im_im", "re_re} + {im_im"),
+    ("rotator_conjugates", "gf180fft_rotator", "shared - {im_part", "shared + {im_part"),
+    ("rotator_swaps_difference", "gf180fft_rotator", "w_diff = i_w_im - i_w_re", "w_diff = i_w_re - i_w_im"),
+    ("rotator_sum_overflows", "gf180fft_rotator", "{i_re[WIDTH-1], i_re} + {i_im[WIDTH-1], i_im}",
+     "$signed({i_re + i_im})"),
     ("short_delay", "gf180fft_delay", "shift[WIDTH*DEPTH-1 -: WIDTH]", "shift[WIDTH-1:0]"),
     ("ignores_receiver", "gf180fft_slice", "~o_valid | o_ready", "1'b1"),
     ("never_stops_sender", "gf180fft_slice", "i_ready <= ~next_full", "i_ready <= 1'b1"),
     ("half_speed", "gf180fft_slice", "i_ready <= ~next_full", "i_ready <= ~next_full & ~take"),
     ("forgets_spare", "gf180fft_slice", "full ? spare : i_data", "i_data"),
     ("reset_needs_two_clocks", "gf180fft_slice", "            o_valid <= 1'b0;", "            o_valid <= o_valid & full;"),
-    ("reset_lets_a_sample_in", "gf180fft_butterfly", "if (rst) raw_valid <= 1'b0", "if (rst) raw_valid <= i_valid"),
+    ("reset_lets_a_sample_in", "gf180fft_slice", "            o_valid <= 1'b0;", "            o_valid <= i_valid;"),
     ("repeats_data", "gf180fft_slice", "~step & (full | take)", "full ? ~step : take"),
     ("rotator_never_waits", "gf180fft_rotator", "~sum_valid | clamp_ready", "1'b1"),
     ("twiddle_ignores_stalls", "gf180fft_rotator", "if (i_valid & i_ready) o_index", "if (i_valid) o_index"),
@@ -67,13 +80,13 @@ SEEDED_BUGS = [
 # Each entry is (configuration, complex multipliers, delay of each stage in
 # samples, bits in the delay lines, bits in the reorder buffer).
 COSTS = [
-    (Config(16), 1, [8, 4, 2, 1], 510, 0),
-    (Config(64), 2, [32, 16, 8, 4, 2, 1], 2142, 0),
-    (Config(64, width=12, twiddle_width=14), 2, [32, 16, 8, 4, 2, 1], 1638, 0),
-    (Config(1024), 4, [512, 256, 128, 64, 32, 16, 8, 4, 2, 1], 34782, 0),
-    (Config(64, natural_order=True), 2, [32, 16, 8, 4, 2, 1], 2142, 1568),
-    (Config(32, width=9, natural_order=True), 2, [16, 8, 4, 2, 1], 620, 378),
-    (Config(1024, natural_order=True), 4, [512, 256, 128, 64, 32, 16, 8, 4, 2, 1], 34782, 30752),
+    (Config(16), 1, [8, 4, 2, 1], 480, 0),
+    (Config(64), 2, [32, 16, 8, 4, 2, 1], 2016, 0),
+    (Config(64, width=12, twiddle_width=14), 2, [32, 16, 8, 4, 2, 1], 1512, 0),
+    (Config(1024), 4, [512, 256, 128, 64, 32, 16, 8, 4, 2, 1], 32736, 0),
+    (Config(64, natural_order=True), 2, [32, 16, 8, 4, 2, 1], 2016, 1568),
+    (Config(32, width=9, natural_order=True), 2, [16, 8, 4, 2, 1], 558, 378),
+    (Config(1024, natural_order=True), 4, [512, 256, 128, 64, 32, 16, 8, 4, 2, 1], 32736, 30752),
 ]
 
 
@@ -102,6 +115,16 @@ def test_seeded_bug_is_caught(tmp_path, name, module, old, new):
     assert failed > 0
 
 
+@pytest.mark.parametrize("width", range(8, 25))
+def test_twiddle_sums_fit(width):
+    """The rotator keeps the sum and the difference of a factor's two parts in as many bits as each part has."""
+    limit = 1 << (width - 1)
+    for size in (8, 16, 32, 64, 128, 256, 512, 1024):
+        for re, im in twiddle_table(size, width):
+            assert -limit <= im - re < limit
+            assert -limit <= im + re < limit
+
+
 @pytest.mark.parametrize("natural_order", [False, True])
 @pytest.mark.parametrize("points", [16, 32, 64, 128, 256, 512, 1024])
 def test_lint(tmp_path, points, natural_order):
@@ -122,7 +145,7 @@ def measure_cost(files, config, folder):
     )
     design = json.loads((folder / "design.json").read_text())["modules"][module_name(config)]
     bits = {name: len(net["bits"]) for name, net in design["netnames"].items()}
-    multipliers = [name for name in bits if re.fullmatch(r"u_stage\d+\.u_re_re\.o_p", name)]
+    multipliers = [name for name in bits if re.fullmatch(r"u_stage\d+\.u_shared\.o_p", name)]
     lines = sorted(
         (int(match[1]), bits[name], bits[f"u_stage{match[1]}.u_delay.i_data"])
         for name in bits if (match := re.fullmatch(r"u_stage(\d+)\.u_delay\.shift", name))

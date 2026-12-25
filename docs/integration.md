@@ -10,15 +10,15 @@ The tests hold the FFT to what this page says about its behavior, and they run t
 | --- | --- | --- | --- |
 | `clk` | input | Clock. Everything happens on its rising edge | |
 | `rst` | input | Reset, active high, in step with the clock | no, gates come first |
-| `i_valid` | input | `i_re` and `i_im` hold a sample | no, gates come first |
-| `i_ready` | output | The FFT can take a sample | yes, then a gate |
-| `i_re`, `i_im` | input | Real and imaginary part of the sample | no, an adder comes first |
+| `i_valid` | input | `i_re` and `i_im` hold a sample | yes, after a gate |
+| `i_ready` | output | The FFT can take a sample | yes, then gates |
+| `i_re`, `i_im` | input | Real and imaginary part of the sample | yes |
 | `o_valid` | output | `o_re` and `o_im` hold a result | yes |
 | `o_ready` | input | You can take a result | no, gates come first |
 | `o_first` | output | This result is the first of its frame | yes, then gates |
 | `o_re`, `o_im` | output | Real and imaginary part of the result | yes |
 
-Samples and results are two's complement numbers with `--width` bits in each part. No output depends on an input in the same clock, so you can chain blocks like this without making a loop of gates. With [SRAM](../README.md#sram), `i_valid`, `i_re` and `i_im` also reach pins of the macros before any register.
+Samples and results are two's complement numbers with `--width` bits in each part. No output depends on an input in the same clock, so you can chain blocks like this without making a loop of gates.
 
 ## Handshakes
 
@@ -48,18 +48,18 @@ The first sample after reset starts a frame, and every N samples make one. No po
 This is how frames pass through a 64-point FFT when neither side pauses:
 
 ```
-clock      0               64    87        128   151       192   215
-           |               |     |         |     |         |     |
+clock      0               64   82         128  146        192  210
+           |               |    |          |    |          |    |
 samples    [--- frame 1 --][--- frame 2 --][---- zeros ---]
-results                          [--- frame 1 --][--- frame 2 --]
+results                         [--- frame 1 --][--- frame 2 --]
 ```
 
 The latency is the number of clocks from the first sample of a frame going in to its first result coming out, when neither side pauses. `summary.json` has it as `latency_clocks`.
 
 | Points | 16 | 32 | 64 | 128 | 256 | 512 | 1024 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Latency | 29 | 53 | 87 | 159 | 289 | 553 | 1067 |
-| Latency with `--natural-order` | 39 | 75 | 137 | 265 | 515 | 1019 | 2029 |
+| Latency | 26 | 49 | 82 | 153 | 282 | 545 | 1058 |
+| Latency with `--natural-order` | 36 | 71 | 132 | 259 | 508 | 1011 | 2020 |
 
 ## Flush the last frame
 
@@ -75,11 +75,37 @@ New samples push the results out. Once a frame is in, only its first result leav
 - The FFT takes nothing during reset, although `i_ready` is high then. Keep `i_valid` low, or let your sender see `i_ready & ~rst`.
 - Results that are still inside are lost.
 
+## Accuracy
+
+`summary.json` gives the signal-to-noise ratio of the results as `snr_db`, for random samples at 70% of full scale. The generator measures it with the reference model, which the Verilog matches bit for bit. The rounding errors hardly depend on the level, so a signal at half of that level gets about 6 dB less.
+
+## Simulate the FFT
+
+Each generated folder holds a testbench with test data from the reference model. It streams frames through the FFT, first at full speed and then with random gaps and stalls, and compares every result. This runs it in Icarus Verilog:
+
+```
+python3 -m gf180fft --points 64 --output build/fft64
+cd build/fft64
+iverilog -g2005 -o test/fft64_tb test/fft64_tb.v rtl/*.v
+vvp test/fft64_tb
+```
+
+The last line that it prints starts with PASS or FAIL. With SRAM, add `stubs/*.v` to the files.
+
+The testbench also takes the netlist of a [finished layout](#what-comes-out), together with the foundry's models of the cells. This checks the logic and ignores the delays, and takes some minutes:
+
+```
+MODELS=<folder with gf180mcuD>/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu7t5v0/verilog
+iverilog -g2005 -DFUNCTIONAL -o test/netlist_tb test/fft64_tb.v runs/local/final/nl/fft64.nl.v \
+  $MODELS/primitives.v $MODELS/gf180mcu_fd_sc_mcu7t5v0.v
+vvp test/netlist_tb
+```
+
 ## Example
 
 [examples/fft_autoflush.v](../examples/fft_autoflush.v) follows all of these rules. It wraps a 64-point FFT and has the same ports, plus one that says which frequency each result belongs to. When the sender pauses after a frame, it flushes the FFT in the second way, so the last results come out by themselves. It also takes its reset from a pin.
 
-A flush keeps the sender waiting for one clock more than the latency, so for 88 clocks here, and for longer if the receiver pauses.
+A flush keeps the sender waiting for one clock more than the latency, so for 83 clocks here, and for longer if the receiver pauses.
 
 Its first comment says what to change for another FFT. To check the result:
 
@@ -99,11 +125,11 @@ When LibreLane lays out the FFT as a block of its own, it has to assume how fast
 | Clock uncertainty | 0.25 ns | `CLOCK_UNCERTAINTY_CONSTRAINT` |
 | Margin on every delay inside | 5%, both ways | `TIME_DERATING_CONSTRAINT` |
 | Cell that drives each input | `gf180mcu_fd_sc_mcu7t5v0__inv_1` | `SYNTH_DRIVING_CELL` |
-| Load on each output | 0.073 pF | `OUTPUT_CAP_LOAD` |
+| Load on each output | 0.073 pF | `set_load` in `fft64.sdc` |
 
 At 40 MHz, this leaves your logic 5 ns before each input and 5 ns after each output. The first includes the delay of the flip-flop that the signal comes from, which is 1.4 to 2.8 ns in the slowest corner, depending on the load. The second includes the setup time of the flip-flop that it goes to. So connect the ports to registers, with no more than a gate or two in between.
 
-If your logic needs more time, raise `IO_DELAY_CONSTRAINT`, or name your own constraints in `PNR_SDC_FILE` and `SIGNOFF_SDC_FILE`. The FFT then has less time for itself. Only the defaults have been through layout.
+If your logic needs more time, raise `IO_DELAY_CONSTRAINT` or change the constraints in `fft64.sdc`. The FFT then has less time for itself. Only the defaults have been through layout.
 
 If you lay out the FFT together with your logic, these values apply to the pins of your design, and not to the FFT's ports.
 
@@ -114,8 +140,10 @@ If you lay out the FFT together with your logic, these values apply to the pins 
 | File | What it is for |
 | --- | --- |
 | `rtl/` | The Verilog, for simulation and synthesis |
-| `summary.json` | The latency, the scaling and what the design costs. No tool needs it |
+| `test/` | A testbench and its data, to [simulate the FFT](#simulate-the-fft) |
+| `summary.json` | The latency, the scaling, the accuracy and what the design costs. No tool needs it |
 | `config.yaml` | LibreLane settings that lay out the FFT as a block of its own. Its comments give the reasons |
+| `fft64.sdc` | The timing constraints. `config.yaml` points to it |
 | `pdn.tcl` | Only with [SRAM](../README.md#sram): the power straps over the macros. `config.yaml` points to it |
 | `stubs/` | Only with SRAM: stand-ins for the macros, for lint, simulation and synthesis. A layout doesn't use them |
 
@@ -149,7 +177,7 @@ The last command says whether the layout is clean: timing in every corner, desig
 
 ### Together with your logic
 
-This project hasn't tried this yet. Start from a copy of `config.yaml`. Set `DESIGN_NAME` to your top module, add your files to `VERILOG_FILES`, and check `CLOCK_PORT` and `CLOCK_PERIOD`. The other settings were tuned for an FFT alone, so they may not suit your design. With SRAM, also put the FFT's instance name in front of each name under `instances`, as in `u_fft.u_stage0.u_delay`.
+This project hasn't tried this yet. Start from a copy of `config.yaml` and `fft64.sdc`. Set `DESIGN_NAME` to your top module, add your files to `VERILOG_FILES`, and check `CLOCK_PORT` and `CLOCK_PERIOD`. The other settings were tuned for an FFT alone, so they may not suit your design. With SRAM, also put the FFT's instance name in front of each name under `instances`, as in `u_fft.u_stage0.u_delay`.
 
 ### As a finished block in a chip
 

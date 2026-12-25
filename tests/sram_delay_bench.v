@@ -7,7 +7,7 @@
 
 module sram_delay_bench;
 
-    parameter WIDTH  = 34;
+    parameter WIDTH  = 32;
     parameter DEPTH  = 128;
     parameter CLOCKS = 20000;
 
@@ -27,7 +27,7 @@ module sram_delay_bench;
     );
 
     // Inputs keep one style for a random stretch of up to 1024 clocks.
-    integer seed, stretch = 0, style = 0, reset_left = 3, clocks = 0;
+    integer seed, stretch = 0, style = 0, reset_left = 3, elapsed = 0, clocks = 0;
 
     function integer pick(input integer limit);
         pick = $unsigned($random(seed)) % limit;
@@ -39,6 +39,11 @@ module sram_delay_bench;
             style   <= pick(6);
             if (pick(8) == 0) reset_left = 1 + pick(3);
         end else stretch <= stretch - 1;
+        elapsed = elapsed + 1;
+        if (elapsed == 10000) begin // one long pause, whatever the seed
+            stretch <= 600;
+            style   <= 2;
+        end
         rst <= reset_left != 0;
         if (reset_left != 0) reset_left = reset_left - 1;
         case (style)

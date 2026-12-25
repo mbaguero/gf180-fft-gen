@@ -68,7 +68,8 @@ def test_example_matches_model(tmp_path, config):
 
 @pytest.mark.parametrize("bug", SEEDED_BUGS, ids=[bug[0] for bug in SEEDED_BUGS])
 def test_seeded_bug_in_example_is_caught(tmp_path, bug):
-    config = Config(16)
+    # Only natural order keeps so many samples inside that short counters matter.
+    config = Config(16, natural_order=bug[0] == "counters_too_short")
     files = write_example(config, tmp_path / "design", bug[1:])
     count, failed = run(files, config, tmp_path / "build")
     assert count == TEST_COUNT
@@ -99,21 +100,27 @@ def test_ports(tmp_path):
     config = Config(64)
     files = generate(config, tmp_path)
     ports = re.findall(r"^    (input|output) +wire (?:\[(\d+):0\] )?(\w+)", files[0].read_text(), re.MULTILINE)
-    listed, registers = [], []
+    listed, inputs, registers = [], [], []
     for names, direction, _, registered in table("Port")[1]:
         names = re.findall(r"\w+", names)
         listed += [(direction, name) for name in names]
-        if direction == "output" and registered == "yes":
-            registers += names
+        if registered == "yes":
+            (inputs if direction == "input" else registers).extend(names)
     assert listed == [(direction, name) for direction, _, name in ports]
     assert f"At 16 bits it has {sum(int(top or 0) + 1 for _, top, _ in ports)} of them" in GUIDE.read_text()
     # Walk back from the outputs, and stop at flip-flops. No input may turn up,
-    # and no cell at all behind the ports that the table calls registers.
-    outputs = f"{' '.join(f'o:{name}*' for name in registers)}{' %u' * (len(registers) - 1)}"
+    # and no cell at all behind the ports that the table calls registers. Walk
+    # forward from the inputs that it calls registers, too. Only the multiplexer
+    # that lets a register hold its value may turn up there.
+    def ports_named(kind, names):
+        return f"{' '.join(f'{kind}:{name}*' for name in names)}{' %u' * (len(names) - 1)}"
+
     script = (
         f"read_verilog {' '.join(f'rtl/{file.name}' for file in files)}; hierarchy -top fft64; proc; flatten; "
         "opt_clean; check -assert; splitnets -ports; "
-        f"select -assert-none o:* %ci*:-$dff i:* %i; select -assert-none {outputs} %ci*:-$dff c:* %i"
+        "select -assert-none o:* %ci*:-$dff i:* %i; "
+        f"select -assert-none {ports_named('o', registers)} %ci*:-$dff c:* %i; "
+        f"select -assert-none {ports_named('i', inputs)} %co*:-$dff c:* %i t:$dff %d t:$mux %d"
     )
     subprocess.run(["yowasp-yosys", "-q", "-p", script], cwd=tmp_path, check=True)
 
@@ -148,7 +155,7 @@ def test_folder(tmp_path):
         for file in generate(config, folder, sram=sram):
             if file.name.startswith("gf180fft_"):
                 assert shared.setdefault(file.name, file.read_text()) == file.read_text()
-        folders.append({path.name for path in folder.iterdir()})
+        folders.append({path.name.replace(module_name(config), "fft64") for path in folder.iterdir()})
     rows = table("File")[1]
     assert folders[-1] == {name.strip("`/") for name, _ in rows}
     assert folders[0] == {name.strip("`/") for name, use in rows if "Only with" not in use}
@@ -160,8 +167,13 @@ def test_layout_settings(tmp_path):
     generate(Config(64), tmp_path / "design")
     settings = (tmp_path / "design" / "config.yaml").read_text()
     assert "CLOCK_PERIOD: 25 " in settings
-    names = [name.strip("`") for _, _, name in table("Assumption")[1]]
-    for name in [*names, "PNR_SDC_FILE", "SIGNOFF_SDC_FILE", "PDN_MULTILAYER", "RT_MAX_LAYER"]:
+    constraints = (tmp_path / "design" / "fft64.sdc").read_text()
+    for _, value, name in table("Assumption")[1]:
+        if name == "`set_load` in `fft64.sdc`":
+            assert f"set_load {value.split()[0]} [all_outputs]" in constraints
+        else:
+            assert name.strip("`") not in settings
+    for name in ("PDN_MULTILAYER", "RT_MAX_LAYER"):
         assert name in text
         assert name not in settings
     workflows = "".join(path.read_text() for path in (ROOT / ".github" / "workflows").glob("*.yml"))

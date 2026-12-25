@@ -47,14 +47,14 @@ SEEDED_BUGS = [
 # Each entry is (configuration, `sram` option, lengths of the stages' delay lines
 # in SRAM, the same for natural order, macros by the number of words they hold).
 CHOICES = [
-    (Config(16), 4, [8, 4], [], {64: 9 + 9}),
+    (Config(16), 4, [8, 4], [], {64: 8 + 8}),
     (Config(64, width=9, natural_order=True), 15, [32, 16], [31], {64: 5 + 5 + 5}),
     (Config(512, natural_order=True), "auto", [], [], {}),
-    (Config(512), 256, [256], [], {128: 9}),
-    (Config(512, natural_order=True), 126, [256, 128], [255, 126], {128: 9 + 8, 64: 9 + 8}),
-    (Config(1024), "auto", [512], [], {256: 9}),
-    (Config(1024, width=8, natural_order=True), "auto", [512], [511], {256: 5 + 4}),
-    (Config(1024, width=24, natural_order=True), "auto", [512], [511], {256: 13 + 12}),
+    (Config(512), 256, [256], [], {128: 8}),
+    (Config(512, natural_order=True), 126, [256, 128], [255, 126], {128: 8 + 8, 64: 8 + 8}),
+    (Config(1024), "auto", [512], [], {256: 8}),
+    (Config(1024, width=8, natural_order=True), "auto", [512], [511], {256: 4 + 4}),
+    (Config(1024, width=24, natural_order=True), "auto", [512], [511], {256: 12 + 12}),
     (Config(1024, natural_order=True), "off", [], [], {}),
 ]
 

@@ -4,16 +4,19 @@ import json
 import shutil
 from pathlib import Path
 
+from gf180fft.accuracy import signal_to_noise_db
 from gf180fft.sram import (
     POWER_GRID, DelayLine, check_option, in_sram, macro_instances, macro_name, macro_settings, sram_butterfly, sram_reorder,
 )
+from gf180fft.testbench import testbench
 from model.fft import Config, twiddle_table
 
 LIBRARY = Path(__file__).resolve().parent.parent / "rtl"
 MODULES = ("gf180fft_mul", "gf180fft_delay", "gf180fft_butterfly", "gf180fft_rotator", "gf180fft_slice")
 SRAM_MODULES = ("gf180fft_sram_delay", "gf180fft_sram")
 SRAM_STUBS = "gf180mcu_fd_ip_sram_stubs"
-BUTTERFLY_LATENCY = 2
+INPUT_LATENCY = 1
+BUTTERFLY_LATENCY = 1
 ROTATOR_LATENCY = 6
 REORDER_LATENCY = 1
 ASPECT_RATIO = 1.5  # of a layout, height divided by width
@@ -57,23 +60,23 @@ def latency(config):
     registers = sum(
         BUTTERFLY_LATENCY if stage[0] == "butterfly" else ROTATOR_LATENCY for stage in plan_stages(config.points)
     )
-    return config.points - 1 + registers + reorder_latency(config)
+    return config.points - 1 + INPUT_LATENCY + registers + reorder_latency(config)
 
 
 def delay_lines(config, sram):
     """Return the delay lines of the butterfly stages, and those that put results in natural order."""
     stages = plan_stages(config.points)
-    # A stage stores one more bit than the samples have in each part.
+    bits = 2 * config.width
     in_stages = [
-        (f"u_stage{index}.u_delay", 1 << stage[1], 2 * (config.width + 1))
+        (f"u_stage{index}.u_delay", 1 << stage[1])
         for index, stage in enumerate(stages) if stage[0] == "butterfly"
     ]
     in_reorder = [
-        (f"u_stage{len(stages)}.g_swap[{swap}].g_sram.u_delay", samples, 2 * config.width)
+        (f"u_stage{len(stages)}.g_swap[{swap}].g_sram.u_delay", samples)
         for swap, samples in enumerate(reorder_delays(config))
     ]
     return [
-        [DelayLine(name, samples, bits, in_sram(samples, bits, sram)) for name, samples, bits in lines]
+        [DelayLine(name, samples, bits, in_sram(samples, bits, sram)) for name, samples in lines]
         for lines in (in_stages, in_reorder)
     ]
 
@@ -212,10 +215,26 @@ module {name} (
     wire [{width - 1}:0] re [0:{last}];
     wire [{width - 1}:0] im [0:{last}];
 
-    assign valid[0] = i_valid;
-    assign i_ready = ready[0];
-    assign re[0] = i_{first};
-    assign im[0] = i_{second};
+    // Samples go into a register first. In a layout the inputs need buffers that
+    // delay them until after the clock edge, and the long carry chains of the
+    // first stage leave no time for those.
+    reg in_valid;
+    reg [{width - 1}:0] in_re, in_im;
+
+    assign i_ready = ~in_valid | ready[0];
+    assign valid[0] = in_valid;
+    assign re[0] = in_re;
+    assign im[0] = in_im;
+
+    always @(posedge clk) begin
+        if (rst) in_valid <= 1'b0;
+        else if (i_ready) in_valid <= i_valid;
+    end
+
+    always @(posedge clk) if (i_ready) begin
+        in_re <= i_{first};
+        in_im <= i_{second};
+    end
 
 {chr(10).join(body)}
     reg [{bits - 1}:0] count;
@@ -235,6 +254,25 @@ endmodule
 `default_nettype wire
 """
     return {name: text, **modules}
+
+
+CONSTRAINTS = """\
+# Timing constraints, for the layout and for signoff. They are LibreLane's own,
+# with two changes.
+source $::env(SCRIPTS_DIR)/base.sdc
+
+# LibreLane takes the load on the outputs from OUTPUT_CAP_LOAD, which has to suit
+# the registers inside the FFT.
+set_load 0.073 [all_outputs]
+
+# LibreLane limits the load of every cell to 0.2 pF, which is far less than the
+# foundry allows. Clock buffers and clock gates (clkbuf_*, icgt*) get the limits
+# in the foundry's library instead. The names below match all other cells.
+set_max_capacitance 10 [current_design]
+foreach kind {a b clkinv d f h inv l m n o s t x} {
+    set_max_capacitance $::env(MAX_CAPACITANCE_CONSTRAINT) gf180mcu_fd_sc_mcu7t5v0__${kind}*
+}
+"""
 
 
 def layout_config(config, clock_mhz, modules, macros):
@@ -260,6 +298,8 @@ VERILOG_FILES:
 
 CLOCK_PORT: clk
 CLOCK_PERIOD: {1000 / clock_mhz:g} # {clock_mhz:g} MHz
+PNR_SDC_FILE: dir::{name}.sdc
+SIGNOFF_SDC_FILE: dir::{name}.sdc
 
 FP_CORE_UTIL: 50
 FP_ASPECT_RATIO: {ASPECT_RATIO} # like a quarter-size wafer.space slot
@@ -268,9 +308,19 @@ PL_TARGET_DENSITY_PCT: 60
 # Check every corner, and synthesize for the slow one.
 TIMING_VIOLATION_CORNERS: ["*"]
 SYNTH_CORNER: nom_ss_125C_4v50
+# Synthesis assumes this load, in fF, at the input of every register as well as
+# at the outputs. With the default of 73, many registers get a needless buffer.
+OUTPUT_CAP_LOAD: 20
+# Booth encoding would make multipliers as small as these larger.
+SYNTH_MUL_BOOTH: false
+# Size the gates for the clock period instead of for the highest speed. With this
+# strategy, that takes LibreLane's buffering option.
+SYNTH_STRATEGY: AREA 2
+SYNTH_ABC_BUFFERING: true
 # Stop the clock of registers that hold their value during a stall. This takes
-# less area than a multiplexer for each bit.
+# less area than a multiplexer for each bit. The smallest clock gate is slow.
 SYNTH_CLOCKGATE_MIN_WIDTH: 8
+SYNTH_CLOCKGATE_POSEDGE_ICG: gf180mcu_fd_sc_mcu7t5v0__icgtp_4/E/CLK/Q
 RUN_POST_GRT_DESIGN_REPAIR: true
 RUN_POST_GRT_RESIZER_TIMING: true
 
@@ -284,20 +334,20 @@ EXTRA_EXCLUDED_CELLS:
 - gf180mcu_fd_sc_mcu7t5v0__oai222_1
 - gf180mcu_fd_sc_mcu7t5v0__aoi222_1
 
-# Keep the clock tree's nets under the 0.2 pF limit in the process files.
-CTS_MAX_CAP: 0.15
-CTS_DISTANCE_BETWEEN_BUFFERS: 100
+# Clock buffers may drive larger loads than other cells, as {name}.sdc says. So
+# the tree needs few of them, and the clock arrives sooner.
+MAX_FANOUT_CONSTRAINT: 30
+CTS_MAX_CAP: 0.4
+CTS_DISTANCE_BETWEEN_BUFFERS: 400
+CTS_CLK_MAX_WIRE_LENGTH: 1000
+CTS_SINK_CLUSTERING_SIZE: 30
+CTS_SINK_CLUSTERING_MAX_DIAMETER: 260
 # Smaller leaf buffers load the nets above them less. OpenROAD would also make
-# their clusters smaller, so set the size and spread instead.
+# their clusters smaller, but not with this derating.
 CTS_CLK_BUFFERS:
 - gf180mcu_fd_sc_mcu7t5v0__clkbuf_4
 - gf180mcu_fd_sc_mcu7t5v0__clkbuf_8
 CTS_SINK_BUFFER_MAX_CAP_DERATE_PCT: 40
-CTS_SINK_CLUSTERING_SIZE: 10
-CTS_SINK_CLUSTERING_MAX_DIAMETER: 260
-# Split long wires, such as the one from the clock pin to the root buffer. On
-# longer ones, a buffer with several branches can exceed the limit too.
-CTS_CLK_MAX_WIRE_LENGTH: 450
 
 # Repair slew and capacitance to well inside their limits, because the antenna
 # diodes and new routes that come after the repair add to both.
@@ -330,8 +380,11 @@ LAYERS_RC:
 # from the estimates used for the repair.
 PL_RESIZER_SETUP_SLACK_MARGIN: 0.5
 GRT_RESIZER_SETUP_SLACK_MARGIN: 0.5
-PL_RESIZER_HOLD_SLACK_MARGIN: 0.2
-GRT_RESIZER_HOLD_SLACK_MARGIN: 0.2
+PL_RESIZER_HOLD_SLACK_MARGIN: 0.15
+GRT_RESIZER_HOLD_SLACK_MARGIN: 0.15
+
+# The first routes of larger FFTs don't quite fit, but the final ones do.
+GRT_ALLOW_CONGESTION: true
 
 # Each round adds antenna diodes and reroutes, which can expose another net.
 # The rounds stop early once none is left. The default of 3 was too few.
@@ -374,6 +427,11 @@ def generate(config: Config, output, clock_mhz=40.0, sram="auto"):
         shutil.copy(LIBRARY / f"{module}.v", rtl)
     modules = [*generated, *library]
     (output / "config.yaml").write_text(layout_config(config, clock_mhz, modules, macros))
+    (output / f"{name}.sdc").write_text(CONSTRAINTS)
+    (output / "test").mkdir()
+    held = config.points - 1 + sum(reorder_delays(config))
+    for file, text in testbench(config, name, held, bool(macros)).items():
+        (output / "test" / file).write_text(text)
     summary = {
         "module": name,
         "points": config.points,
@@ -383,6 +441,7 @@ def generate(config: Config, output, clock_mhz=40.0, sram="auto"):
         "interface": "ready/valid",
         "output_order": "natural" if config.natural_order else "bit-reversed",
         "scaling": f"1/{config.points}",
+        "snr_db": round(signal_to_noise_db(config), 1),
         "latency_clocks": latency(config),
         **cost(config, stage_lines, reorder_lines),
         "clock_mhz": clock_mhz,

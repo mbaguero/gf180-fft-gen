@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from gf180fft.accuracy import signal_to_noise_db
 from model.fft import Config, natural_order, round_shift, transform
 
 FLOORS = json.loads((Path(__file__).resolve().parent.parent / "baselines" / "accuracy.json").read_text())
@@ -19,10 +20,7 @@ def result(samples, config):
     return np.array([complex(re, im) for re, im in natural_order(transform(samples, config))])
 
 
-@pytest.mark.parametrize("floor", FLOORS, ids=lambda floor: "-".join(str(v) for v in floor["config"].values()))
-def test_signal_to_noise_ratio(floor):
-    """Random frames at 70% of full scale, where nothing saturates."""
-    config = Config(**floor["config"])
+def measured_ratio(config):
     limit = int(0.7 * (1 << (config.width - 1)))
     rng = np.random.default_rng(1)
     signal = noise = 0.0
@@ -31,9 +29,18 @@ def test_signal_to_noise_ratio(floor):
         exact = ideal(samples, config)
         signal += np.sum(np.abs(exact) ** 2)
         noise += np.sum(np.abs(result(samples, config) - exact) ** 2)
-    ratio = 10 * np.log10(signal / noise)
+    return 10 * np.log10(signal / noise)
+
+
+@pytest.mark.parametrize("floor", FLOORS, ids=lambda floor: "-".join(str(v) for v in floor["config"].values()))
+def test_signal_to_noise_ratio(floor):
+    """Random frames at 70% of full scale, where nothing saturates."""
+    config = Config(**floor["config"])
+    ratio = measured_ratio(config)
     print(f"{ratio:.2f} dB, floor {floor['snr_db']} dB")
     assert ratio >= floor["snr_db"]
+    # The generator reports this ratio, and works it out without NumPy.
+    assert abs(signal_to_noise_db(config) - ratio) < 0.3
 
 
 @pytest.mark.parametrize("inverse", [False, True])

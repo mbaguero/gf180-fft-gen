@@ -16,15 +16,14 @@ PROPERTIES = ("word_ok", "slot_ok")
 
 SIZES = (16, 32, 64, 128, 256, 512, 1024)
 
-# Every length and width that a butterfly stage can hold. Its delay line stores
-# one complex sample, with one more bit in each part than the FFT's own width.
+# Every length that a butterfly stage can hold, and every width of a complex sample.
 DEPTHS = sorted({
     1 << stage[1]
     for points in SIZES
     for stage in plan_stages(points) if stage[0] == "butterfly"
 })
-WIDTHS = [2 * (width + 1) for width in range(8, 25)]
-DEFAULT_WIDTH = 34
+WIDTHS = [2 * width for width in range(8, 25)]
+DEFAULT_WIDTH = 32
 
 # The solver's time grows with the square of the length: a second for 32 words,
 # over a minute for 512. So the long lines are proven at the default width only.
@@ -34,16 +33,15 @@ PROVEN = [
     if depth <= LONGEST_AT_EVERY_WIDTH or width == DEFAULT_WIDTH
 ]
 
-# The buffer for natural order has delay lines of other lengths, without the
-# extra bit. To save time, those over 127 samples (254, 255 and 511) are not
-# proven, and the others only at the default width.
+# The buffer for natural order has delay lines of other lengths. To save time,
+# those over 127 samples (254, 255 and 511) are not proven, and the others only
+# at the default width.
 LONGEST_REORDER = 127
-REORDER_WIDTH = 32
 REORDER_DEPTHS = sorted({
     depth for points in SIZES for depth in reorder_delays(Config(points, natural_order=True))
     if depth <= LONGEST_REORDER
 })
-PROVEN += [(depth, REORDER_WIDTH) for depth in REORDER_DEPTHS if (depth, REORDER_WIDTH) not in PROVEN]
+PROVEN += [(depth, DEFAULT_WIDTH) for depth in REORDER_DEPTHS if (depth, DEFAULT_WIDTH) not in PROVEN]
 
 # The bugs below are seeded in a short line. Each shows within 6 clocks.
 SHORT = 4
@@ -65,7 +63,7 @@ SEEDED_BUGS = [
     ("swaps_words", SHORT, MOVE, "if (en) shift <= {shift[WIDTH*(DEPTH-2)-1:0], i_data, shift[WIDTH*(DEPTH-2) +: WIDTH]}"),
     ("loses_top_bit", SHORT, MOVE, MOVE.replace("i_data", "1'b0, i_data[WIDTH-2:0]")),
     # Random data would almost never show this one.
-    ("spoils_one_value", SHORT, MOVE, MOVE.replace("i_data", "i_data ^ (i_data == 34'h2600dcafe)")),
+    ("spoils_one_value", SHORT, MOVE, MOVE.replace("i_data", "i_data ^ (i_data == 32'h600dcafe)")),
 ]
 
 # Each entry is what the solver must make happen, clock by clock, in a line of 4.

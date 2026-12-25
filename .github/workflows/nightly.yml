@@ -43,5 +43,6 @@ jobs:
         [
           {"name": "fft16", "options": "--points 16"},
           {"name": "fft32", "options": "--points 32"},
-          {"name": "fft64-natural", "options": "--points 64 --natural-order"}
+          {"name": "fft64-natural", "options": "--points 64 --natural-order"},
+          {"name": "fft128", "options": "--points 128"}
         ]

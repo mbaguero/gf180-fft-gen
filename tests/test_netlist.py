@@ -34,15 +34,18 @@ def test_stream_matches_model(tmp_path, config):
 def test_stream_finds_a_fault(tmp_path):
     files = generate(CONFIG, tmp_path / "design")
     path = next(file for file in files if file.stem == "gf180fft_butterfly")
-    old = "x[0] & x[1] & ~("
+    old = "half_sum = {x[WIDTH:2], x[1] & x[0]}"
     assert path.read_text().count(old) == 1
-    path.write_text(path.read_text().replace(old, "x[0] & ~("))
+    path.write_text(path.read_text().replace(old, "half_sum = x[WIDTH:1]"))
     assert run_stream(files, module_name(CONFIG), CONFIG, tmp_path / "build") > 0
 
 
 @pytest.mark.skipif("FFT_NETLIST" not in os.environ, reason="FFT_NETLIST is not set")
 def test_finished_netlist(tmp_path):
+    folder = Path(os.environ["FFT_FOLDER"]).resolve()
     liberty = Path(os.environ["PDK_ROOT"]) / "gf180mcuD" / "libs.ref" / LIBRARY / "lib" / f"{LIBRARY}__tt_025C_5v00.lib"
-    sources = [cell_models(liberty, tmp_path / "cells"), Path(os.environ["FFT_NETLIST"]).resolve()]
-    config = read_config(os.environ["FFT_FOLDER"])
+    # A design with SRAM comes with stand-ins for the foundry's macros.
+    stubs = folder.glob("stubs/*.v")
+    sources = [cell_models(liberty, tmp_path / "cells"), Path(os.environ["FFT_NETLIST"]).resolve(), *stubs]
+    config = read_config(folder)
     assert run_stream(sources, module_name(config), config, tmp_path / "build") == 0

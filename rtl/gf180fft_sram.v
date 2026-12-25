@@ -8,7 +8,7 @@
 `default_nettype none
 
 module gf180fft_sram #(
-    parameter WIDTH        = 68,
+    parameter WIDTH        = 64,
     parameter ADDRESS_BITS = 6 // 6, 7 or 8
 ) (
     input  wire                    clk,
