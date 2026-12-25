@@ -68,6 +68,10 @@ jobs:
           cp "$RUN"/final/gds/chip_top.gds build/precheck
           docker run --rm --network=none -v "$PWD/build/precheck:/data" ghcr.io/wafer-space/gf180mcu-precheck:1.8.3 \
             python3 precheck.py --input /data/chip_top.gds --top chip_top --slot 0p5x0p5 --cob --dir /data --workers max --threads 1
+      - name: Print the data for the README's figures
+        if: always()
+        continue-on-error: true
+        run: python3 docs/figures/layout_data.py print "$RUN/final"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
