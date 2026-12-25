@@ -165,7 +165,7 @@ The last command says whether the layout is clean: timing in every corner, desig
 
 ### What comes out
 
-`build/fft64/runs/local/final/` holds the finished block:
+`build/fft64/runs/local/final/` holds the finished block. Each [release](https://github.com/mbaguero/gf180-fft-gen/releases) has the same files for the layouts that this project builds, so you may not need to run your own.
 
 | File | What it is for |
 | --- | --- |
@@ -176,6 +176,7 @@ The last command says whether the layout is clean: timing in every corner, desig
 | `spef/` | The wires' resistance and capacitance, for timing |
 | `lib/` | Timing at the ports in each corner, for tools that don't use the netlist |
 | `metrics.json` | Area, timing and errors, as numbers |
+| `power.json` | Only in a release, or after you [estimate the power](#power): the results of that |
 
 ### Power
 

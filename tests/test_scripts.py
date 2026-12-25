@@ -1,6 +1,7 @@
 import json
 import re
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import check_layout
 import nightly
 import path_guard
+import release
 
 CLEAN = {key: 0 for key in check_layout.MUST_BE_ZERO.values()}
 AREAS = {key: 1000 for key in check_layout.AREAS.values()}
@@ -128,3 +130,43 @@ def test_nightly_reports_a_broken_design(monkeypatch):
     assert nightly.run_case(case) is None
     monkeypatch.setattr(nightly, "generate", broken)
     assert "tests failed" in nightly.run_case(case)
+
+
+def finished_layout(folder, area, kinds):
+    final = folder / "runs" / "ci" / "final"
+    if "power.json" in kinds:
+        final.mkdir(parents=True)
+        (final / "power.json").write_text(json.dumps({"busy_mw": 124.04, "idle_mw": 7.8, "frame_nj": 50}))
+    for kind in set(kinds) - {"power.json"}:
+        (final / kind).mkdir(parents=True)
+        (final / kind / f"design.{kind}").write_text(kind)
+    metrics = {"design__die__area": area, "design__instance__area__stdcell": area / 2}
+    metrics |= {"timing__setup__ws": 1.234, "timing__hold__ws": 0.126}
+    (final / "metrics.json").write_text(json.dumps(metrics))
+
+
+def test_release_packs_the_layouts_and_lists_them(tmp_path):
+    kinds = [kind for kind in release.PACKED if kind != "metrics.json"]
+    finished_layout(tmp_path / "layouts" / "fft64-layout", 1_100_000, [*kinds, "odb"])
+    finished_layout(tmp_path / "layouts" / "fft16-layout", 500_000, kinds)
+    chip_kinds = [kind for kind in kinds if kind not in ("lef", "power.json")]
+    finished_layout(tmp_path / "layouts" / "chip-layout" / "chip", 4_900_000, chip_kinds)
+    release.main(tmp_path / "layouts", tmp_path / "out")
+    assert {path.name for path in (tmp_path / "out").iterdir()} == {"chip.zip", "fft16.zip", "fft64.zip", "notes.md"}
+    with zipfile.ZipFile(tmp_path / "out" / "fft64.zip") as packed:
+        folders = {f"fft64/{kind}/design.{kind}" for kind in kinds if kind != "power.json"}
+        assert set(packed.namelist()) == {"fft64/metrics.json", "fft64/power.json", *folders}
+    table = (tmp_path / "out" / "notes.md").read_text().splitlines()[-3:]
+    assert table[0] == "| fft16 | 0.50 | 0.25 | 1.23 | 0.13 | 124.04 | 7.80 |"
+    assert table[2] == "| chip | 4.90 | 2.45 | 1.23 | 0.13 |  |  |"
+    assert table[1].split()[1] == "fft64"
+
+
+@pytest.mark.parametrize("missing", ["lef", "power.json"])
+def test_release_misses_no_file(tmp_path, missing):
+    kinds = [kind for kind in release.PACKED if kind not in ("metrics.json", missing)]
+    finished_layout(tmp_path / "layouts" / "fft64-layout", 1_100_000, kinds)
+    with pytest.raises(FileNotFoundError):
+        release.main(tmp_path / "layouts", tmp_path / "out")
+    with pytest.raises(FileNotFoundError):
+        release.main(tmp_path / "nothing", tmp_path / "out")

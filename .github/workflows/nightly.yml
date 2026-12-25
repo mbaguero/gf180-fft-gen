@@ -5,13 +5,17 @@ name: Nightly
 on:
   schedule:
     - cron: "17 8 * * *"
-  workflow_dispatch:
-    inputs:
+  workflow_call:
+    inputs: &inputs
       seed:
         description: Seed to replay (default is the run's number)
+        type: string
       count:
         description: How many configurations to test
+        type: string
         default: "42"
+  workflow_dispatch:
+    inputs: *inputs
 
 permissions:
   contents: read
