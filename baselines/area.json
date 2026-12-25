@@ -4,5 +4,6 @@
   "fft32": {"design__die__area": 858820, "design__instance__area__stdcell": 517325},
   "fft64": {"design__die__area": 1061260, "design__instance__area__stdcell": 648831},
   "fft64-natural": {"design__die__area": 1292210, "design__instance__area__stdcell": 799962},
-  "fft128": {"design__die__area": 1625110, "design__instance__area__stdcell": 1004550}
+  "fft128": {"design__die__area": 1625110, "design__instance__area__stdcell": 1004550},
+  "fft256": {"design__die__area": 2238890, "design__instance__area__stdcell": 1423470}
 }
