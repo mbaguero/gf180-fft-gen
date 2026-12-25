@@ -14,7 +14,6 @@ from model.fft import Config
 from netlist import cell_models, run_stream
 
 CONFIG = Config(64)
-LIBRARY = "gf180mcu_fd_sc_mcu7t5v0"
 
 
 def read_config(folder):
@@ -43,9 +42,8 @@ def test_stream_finds_a_fault(tmp_path):
 @pytest.mark.skipif("FFT_NETLIST" not in os.environ, reason="FFT_NETLIST is not set")
 def test_finished_netlist(tmp_path):
     folder = Path(os.environ["FFT_FOLDER"]).resolve()
-    liberty = Path(os.environ["PDK_ROOT"]) / "gf180mcuD" / "libs.ref" / LIBRARY / "lib" / f"{LIBRARY}__tt_025C_5v00.lib"
     # A design with SRAM comes with stand-ins for the foundry's macros.
     stubs = folder.glob("stubs/*.v")
-    sources = [cell_models(liberty, tmp_path / "cells"), Path(os.environ["FFT_NETLIST"]).resolve(), *stubs]
+    sources = [cell_models(tmp_path / "cells"), Path(os.environ["FFT_NETLIST"]).resolve(), *stubs]
     config = read_config(folder)
     assert run_stream(sources, module_name(config), config, tmp_path / "build") == 0

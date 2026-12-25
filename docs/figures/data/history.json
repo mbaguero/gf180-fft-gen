@@ -58,5 +58,29 @@
     "cells_um2": 1002860,
     "setup_ns": 1.23088,
     "hold_ns": 0.16061
+  },
+  {
+    "change": "less logic",
+    "pull_request": 22,
+    "job": "https://github.com/mbaguero/gf180-fft-gen/actions/runs/51750999436/job/159983653616",
+    "commit": "bb1005405a67f57933ea94c46638f83a1e099c66",
+    "finished": "2026-12-25T08:21:06Z",
+    "clean": true,
+    "block_um2": 1061260,
+    "cells_um2": 648831,
+    "setup_ns": 0.94346,
+    "hold_ns": 0.13165
+  },
+  {
+    "change": "idle clocks stop",
+    "pull_request": 24,
+    "job": "https://github.com/mbaguero/gf180-fft-gen/actions/runs/51759342643/job/160010650445",
+    "commit": "7f8c664bc8ea8b2e954816cb4dd295f8a2058e59",
+    "finished": "2026-12-25T09:39:55Z",
+    "clean": true,
+    "block_um2": 1063520,
+    "cells_um2": 662312,
+    "setup_ns": 1.58746,
+    "hold_ns": 0.07408
   }
 ]

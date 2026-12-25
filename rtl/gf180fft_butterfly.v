@@ -54,12 +54,14 @@ module gf180fft_butterfly #(
     endfunction
 
     // The largest difference rounds to one above the largest value, the only
-    // result that does not fit.
+    // result that does not fit. Finding it by its operands is faster than by the
+    // sign of the result, which comes last.
+    localparam [WIDTH-1:0] LARGEST = {1'b0, {(WIDTH - 1){1'b1}}};
     function [WIDTH-1:0] half_difference(input [WIDTH-1:0] a, input [WIDTH-1:0] b);
-        reg [WIDTH+1:0] x;
+        reg [WIDTH:0] x;
         begin
-            x = {{2{a[WIDTH-1]}}, a} - {{2{b[WIDTH-1]}}, b} + {{(WIDTH + 1){1'b0}}, 1'b1};
-            half_difference = (x[WIDTH+1] == x[WIDTH]) ? {x[WIDTH:2], x[1] & x[0]} : {1'b0, {(WIDTH - 1){1'b1}}};
+            x = {a[WIDTH-1], a} - {b[WIDTH-1], b} + {{WIDTH{1'b0}}, 1'b1};
+            half_difference = (a == LARGEST && b == ~LARGEST) ? LARGEST : {x[WIDTH:2], x[1] & x[0]};
         end
     endfunction
 

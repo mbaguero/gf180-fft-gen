@@ -16,9 +16,12 @@ TEST_COUNT = 5
 
 # Each entry is (name, text in the Verilog, replacement). Every one must be caught.
 SEEDED_BUGS = [
-    ("top_quarter_unsigned", "$signed(b_q[B_WIDTH-1:LOW+Q2])", "$signed({1'b0, b_q[B_WIDTH-1:LOW+Q2]})"),
-    ("low_quarter_signed", "$signed({1'b0, b_q[LOW-1:Q0]})", "$signed(b_q[LOW-1:Q0])"),
-    ("quarter_not_extended", "{Q3{part2_q[A_WIDTH+Q2-1]}}", "{Q3{1'b0}}"),
+    ("top_half_unsigned", "$signed(a_q[A_WIDTH-1:A0]) * $signed(b_q", "$signed({1'b0, a_q[A_WIDTH-1:A0]}) * $signed(b_q"),
+    ("top_quarter_unsigned", "$signed({1'b0, a_q[A0-1:0]}) * $signed(b_q", "a_q[A0-1:0] * (b_q"),
+    ("low_half_signed", "$signed({1'b0, a_q[A0-1:0]})", "$signed(a_q[A0-1:0])"),
+    ("low_quarter_signed", "$signed({1'b0, b_q[LOW-1:B0]})", "$signed(b_q[LOW-1:B0])"),
+    ("part_not_extended", "{B3{part12_q[A1+B2-1]}}", "{B3{1'b0}}"),
+    ("last_part_not_extended", "{A1{part03_q[A0+B3-1]}}", "{A1{1'b0}}"),
     ("low_half_not_extended", "{HIGH{low_q[A_WIDTH+LOW-1]}}", "{HIGH{1'b0}}"),
     ("dropped_bit", "<= {high_q, {LOW{1'b0}}}", "<= ~1 & {high_q, {LOW{1'b0}}}"),
     ("valid_too_early", "o_valid <= valid_q[2]", "o_valid <= valid_q[1]"),

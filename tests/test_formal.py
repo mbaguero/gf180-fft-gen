@@ -28,12 +28,13 @@ SEEDED_BUGS = [
     ("half_speed", "accepts_ok", "i_ready <= ~next_full", "i_ready <= ~next_full & ~take"),
     ("ready_during_reset", "accepts_ok", "i_ready <= 1'b0", "i_ready <= 1'b1"),
     ("forgets_spare", "word_ok", "full ? spare : i_data", "i_data"),
-    ("overwrites_spare", "word_ok", "if (i_ready) spare", "if (i_valid) spare"),
-    ("changes_during_stall", "word_ok", "if (step) o_data", "if (i_valid) o_data"),
+    ("overwrites_spare", "word_ok", "if (take & ~step) spare", "if (i_valid & ~step) spare"),
+    ("keeps_old_word", "word_ok", "step & (full | take)) o_data", "step & take) o_data"),
+    ("changes_during_stall", "word_ok", "if (step & (full | take)) o_data", "if (full | take) o_data"),
     (
         "swaps_words", "word_ok",
-        "if (i_ready) spare <= i_data;\n        if (step) o_data <=",
-        "if (i_ready) spare <= step ? i_data : o_data;\n        if (step | take) o_data <=",
+        "if (take & ~step) spare <= i_data;\n        if (step & (full | take)) o_data <=",
+        "if (take & ~step) spare <= o_data;\n        if (take | (step & full)) o_data <=",
     ),
     # Random data would almost never show this one.
     ("spoils_one_value", "word_ok", "full ? spare : i_data", "full ? spare ^ (spare == 32'h600dcafe) : i_data"),

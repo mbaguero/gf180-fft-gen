@@ -1,0 +1,84 @@
+name: Chip
+
+# Builds the chip in examples/chip, checks it and runs wafer.space's precheck on
+# it. Nightly calls this. Start it by hand to try a change.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chip:
+    name: Example chip
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350 # GitHub stops every job after 6 hours
+    env:
+      PDK_ROOT: ${{ github.workspace }}/.pdk
+      RUN: build/chip/librelane/runs/ci
+    steps:
+      - uses: actions/checkout@v6
+      - name: Make room on the disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Install tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q iverilog verilator
+          pip install -r requirements.txt librelane==3.1.0
+      - name: Put the chip together
+        run: python3 examples/chip/create.py --output build/chip
+      - name: Simulate the whole chip
+        run: CHIP_FOLDER=build/chip python3 -m pytest tests/test_chip.py -k whole_chip
+      - name: Build the layout
+        run: |
+          start=$SECONDS
+          cd build/chip
+          python3 -m librelane --docker-no-tty --dockerized --pdk-root "$PDK_ROOT" --pdk gf180mcuD --pad gf180mcu_fd_io \
+            --run-tag ci librelane/slots/slot_0p5x0p5.yaml librelane/macros/macros_5v.yaml \
+            librelane/config.yaml librelane/fft.yaml librelane/chip.yaml
+          echo "Layout run time: $((SECONDS - start)) seconds on $(nproc) cores" >> "$GITHUB_STEP_SUMMARY"
+      - name: Show timing
+        if: always()
+        run: |
+          cd "$RUN"/*-openroad-stapostpnr
+          cat summary.rpt
+          head -120 max_ss_125C_4v50/max.rpt
+          head -120 min_ff_n40C_5v50/min.rpt
+          sed -n '/-violators/,/unannotated/p' max_ss_125C_4v50/checks.rpt | head -60
+      - name: Check the layout
+        if: always()
+        run: |
+          set -o pipefail
+          python3 scripts/check_layout.py "$RUN/final/metrics.json" --magic "$RUN"/*-magic-drc/reports/drc.magic.rpt \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Simulate the finished netlist
+        if: always()
+        run: |
+          # LibreLane downloads the process files but doesn't link gf180mcuD
+          # into PDK_ROOT, so point at the one version it downloaded.
+          export PDK_ROOT=$(ls -d "$PDK_ROOT"/ciel/gf180mcu/versions/*)
+          CHIP_NETLIST=$RUN/final/nl/chip_top.nl.v python3 -m pytest tests/test_chip.py -k finished
+      - name: Run the precheck
+        if: always()
+        run: |
+          mkdir -p build/precheck
+          cp "$RUN"/final/gds/chip_top.gds build/precheck
+          docker run --rm --network=none -v "$PWD/build/precheck:/data" ghcr.io/wafer-space/gf180mcu-precheck:1.8.3 \
+            python3 precheck.py --input /data/chip_top.gds --top chip_top --slot 0p5x0p5 --cob --dir /data --workers max --threads 1
+      - name: Print the data for the README's figures
+        if: always()
+        continue-on-error: true
+        run: python3 docs/figures/layout_data.py print "$RUN/final"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: chip-layout
+          retention-days: 14
+          path: |
+            ${{ env.RUN }}/final/
+            ${{ env.RUN }}/*.log
+            ${{ env.RUN }}/**/*.rpt
+            build/precheck/runs/**/*.log

@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from itertools import groupby
 from pathlib import Path
 
 import matplotlib
@@ -32,7 +33,7 @@ DATA = HERE / "data"
 sys.path[:0] = [str(HERE), str(HERE.parent.parent)]
 
 import tables
-from gf180fft.generate import BUTTERFLY_LATENCY, ROTATOR_LATENCY, generate, plan_stages, reorder_delays
+from gf180fft.generate import BUTTERFLY_LATENCY, INPUT_LATENCY, ROTATOR_LATENCY, generate, plan_stages, reorder_delays
 from layout_data import KINDS
 from model.fft import Config, bit_reverse, natural_order, transform
 
@@ -107,6 +108,21 @@ def label(axes, x, y, text, **style):
     return axes.text(x, y, text, **{"ha": "center", "va": "center_baseline", "zorder": 5, **style})
 
 
+def register(axes, x, y):
+    """Draw a register: a narrow box with the triangle of a clock input."""
+    box(axes, x, y, 0.1, 0.27)
+    axes.plot((x - 0.05, x, x + 0.05), (y - 0.135, y - 0.075, y - 0.135), color=INK, linewidth=0.6, zorder=5)
+
+
+def adder(axes, x, y, sign="+", edge=INK, width=0.9):
+    axes.add_patch(Circle((x, y), 0.08, facecolor="white", edgecolor=edge, linewidth=width, zorder=6))
+    label(axes, x, y, {"+": "$+$", "-": "$-$"}[sign], fontsize=8, zorder=7)
+
+
+def counted(number, unit):
+    return f"{number} {unit}{'s' * (number != 1)}"
+
+
 def add_legend(figure, entries):
     """Name the colors at the bottom of a figure, from (name, color) pairs."""
     names, colors = zip(*entries)
@@ -119,7 +135,7 @@ def add_legend(figure, entries):
 def draw_pipeline():
     """The stages of a 64-point FFT, one radix-2^2 step in each row."""
     axes = canvas(4.12)
-    columns, rows = (0.98, 2.56, 4.1), (3.4, 2.08, 0.76)
+    columns, rows = (1.2, 2.67, 4.12), (3.4, 2.08, 0.76)
     half_width, half_height, above = 0.48, 0.2, 0.52  # of a stage, and from its middle to its delay line
     after, before = half_width + 0.03, -half_width - 0.03  # where links start and end
 
@@ -132,7 +148,7 @@ def draw_pipeline():
         arrow(axes, *(points + 0.11 * beside)[::-1], color=MUTED, width=0.7, head=5)
 
     def feedback(x, y, samples, color, line="-"):
-        box(axes, x, y + above, 0.68, 0.25, f"{samples} sample{'s' * (samples > 1)}", edge=color, line=line, fontsize=8)
+        box(axes, x, y + above, 0.68, 0.25, counted(samples, "sample"), edge=color, line=line, fontsize=8)
         ink = INK if line == "-" else MUTED
         arrow(axes, (x + 0.42, y + half_height), (x + 0.42, y + above), (x + 0.34, y + above), color=ink)
         arrow(axes, (x - 0.34, y + above), (x - 0.42, y + above), (x - 0.42, y + half_height), color=ink)
@@ -149,7 +165,7 @@ def draw_pipeline():
         box(axes, x, y, 2 * half_width, 2 * half_height, fill=color, edge=color)
         label(axes, x, y + 0.085, name, color=ink_on(color), fontweight="bold")
         label(axes, x, y - 0.1, kind, color=ink_on(color), fontsize=8)
-        label(axes, x, y - 0.31, f"{latency} clocks", color=MUTED, fontsize=8)
+        label(axes, x, y - 0.31, counted(latency, "clock"), color=MUTED, fontsize=8)
     x, y = columns[-1], rows[-1]
     feedback(x, y, sum(reorder_delays(Config(64, natural_order=True))), MUTED, line="--")
     box(axes, x, y, 2 * half_width, 2 * half_height, "natural order\n(optional)", edge=MUTED, line="--", fontsize=8,
@@ -161,7 +177,10 @@ def draw_pipeline():
     for y, below in zip(np.array(rows) + 0.05, np.array(rows[1:]) + 0.05):
         between = y - 0.555
         link((x + after, y), (4.9, y), (4.9, between), (0.16, between), (0.16, below), (columns[0] + before, below))
-    link((0.02, rows[0] + 0.05), (columns[0] + before, rows[0] + 0.05))
+    link((0.02, rows[0] + 0.05), (0.3, rows[0] + 0.05))
+    register(axes, 0.37, rows[0])
+    label(axes, 0.37, rows[0] - 0.31, counted(INPUT_LATENCY, "clock"), color=MUTED, fontsize=8)
+    link((0.44, rows[0] + 0.05), (columns[0] + before, rows[0] + 0.05))
     link((x + after, rows[-1] + 0.05), (WIDTH - 0.02, rows[-1] + 0.05))
     label(axes, 0.02, rows[0] + 0.2, "input", ha="left")
     label(axes, WIDTH - 0.02, rows[-1] + 0.2, "output", ha="right")
@@ -216,62 +235,86 @@ def draw_signal_flow():
 def draw_butterfly():
     """What one butterfly stage does in the two halves of a block."""
     axes = canvas(2.25)
-    delay, high, low = 1.7, 1.17, 0.77  # heights of the delay line, and of the ports
+    delay, high, low = 1.72, 1.17, 0.77  # heights of the delay line, and of the ports
     samples, results = STAGES["B1"], STAGES["B4"]
-
-    def register(x):
-        box(axes, x, low, 0.1, 0.27)
-        axes.plot((x - 0.05, x, x + 0.05), (low - 0.135, low - 0.075, low - 0.135), color=INK, linewidth=0.6, zorder=5)
 
     def path(*points, color):
         arrow(axes, *points, color=color, width=1.3, head=7)
 
     def stage(left, title, stored, leaving):
         """Draw a stage whose delay line gives `stored` and takes `leaving`."""
-        near, far = left + 0.62, left + 1.16
+        near, far = left + 0.62, left + 1.5
         middle = (near + far) / 2
         label(axes, left, 2.12, title, ha="left", fontweight="bold")
-        box(axes, middle, (high + low) / 2, far - near, 0.72)
+        box(axes, middle, (high + low) / 2, far - near, 0.76)
         path((middle - 0.33, delay), (near - 0.16, delay), (near - 0.16, high), (near, high), color=stored)
         path((far, high), (far + 0.16, high), (far + 0.16, delay), (middle + 0.33, delay), color=leaving)
         box(axes, middle, delay, 0.66, 0.27, "delay line")
         path((left, low), (near, low), color=samples)
-        path((far, low), (far + 0.34, low), color=results)
-        register(far + 0.39)
-        arrow(axes, (far + 0.44, low), (far + 0.55, low), head=5)
-        box(axes, far + 0.66, low, 0.22, 0.27, r"$\frac{1}{2}$")
-        arrow(axes, (far + 0.77, low), (far + 0.88, low), head=5)
-        register(far + 0.93)
-        register(far + 1.03)
-        arrow(axes, (far + 1.08, low), (far + 1.23, low))
+        path((far, low), (far + 0.44, low), color=results)
+        register(axes, far + 0.49, low)
+        register(axes, far + 0.59, low)
+        arrow(axes, (far + 0.64, low), (far + 0.83, low), color=results, width=1.3, head=7)
         return near, far
 
     near, far = stage(0.03, "(a) First half of a block", results, samples)
     axes.plot((near, far), (low, high), color=samples, linewidth=1.3, zorder=5)
     axes.plot((near, far), (high, low), color=results, linewidth=1.3, zorder=5)
     label(axes, near - 0.45, low + 0.12, "$a$")
-    label(axes, near - 0.21, 1.51, "last", ha="right")
-    label(axes, near - 0.21, 1.36, "$a-b$", ha="right")
+    label(axes, near - 0.21, 1.58, "last", ha="right")
+    label(axes, near - 0.21, 1.4, r"$\frac{a-b}{2}$", ha="right", fontsize=11)
     label(axes, far + 0.21, 1.44, "$a$", ha="left")
 
     near, far = stage(2.59, "(b) Second half of the block", samples, results)
-    for start in (high, low):
-        for end in (high, low):
-            axes.plot((near, far - 0.09), (start, end), color=samples, linewidth=1.3, zorder=5)
-    for y, sign in ((high, "$-$"), (low, "$+$")):
-        axes.add_patch(Circle((far - 0.09, y), 0.08, facecolor="white", edgecolor=results, linewidth=1.3, zorder=6))
-        label(axes, far - 0.09, y, sign, fontsize=8, zorder=7)
+    for y, sign in ((high, "-"), (low, "+")):
+        for start in (high, low):
+            axes.plot((near, near + 0.42), (start, y), color=samples, linewidth=1.3, zorder=5)
+        for start, end in ((near + 0.42, near + 0.58), (near + 0.76, far)):
+            axes.plot((start, end), (y, y), color=results, linewidth=1.3, solid_capstyle="butt", zorder=5)
+        adder(axes, near + 0.42, y, sign, edge=results, width=1.3)
+        box(axes, near + 0.67, y, 0.18, 0.25, r"$\frac{1}{2}$")
     box(axes, near - 0.3, low, 0.2, 0.2, "$-j$", edge=MUTED, line="--", fontsize=8)
     label(axes, near - 0.53, low + 0.12, "$b$")
     label(axes, near - 0.21, 1.44, "$a$", ha="right")
-    label(axes, far + 0.21, 1.44, "$a-b$", ha="left")
-    label(axes, far + 0.18, low + 0.12, "$a+b$")
+    label(axes, far + 0.21, 1.44, r"$\frac{a-b}{2}$", ha="left", fontsize=11)
+    label(axes, far + 0.21, low + 0.18, r"$\frac{a+b}{2}$", fontsize=11)
 
-    for y, color, text in ((0.31, samples, "samples"), (0.1, results, "sums and differences")):
+    for y, color, text in ((0.31, samples, "samples"), (0.1, results, "halved sums and differences")):
         axes.plot((0.05, 0.3), (y, y), color=color, linewidth=1.3)
         label(axes, 0.38, y, text, ha="left")
-    label(axes, 2.1, 0.31, r"$\frac{1}{2}$")
-    label(axes, 2.25, 0.31, "halve, round half to even, saturate", ha="left")
+    box(axes, 2.45, 0.2, 0.18, 0.25, r"$\frac{1}{2}$")
+    label(axes, 2.62, 0.2, "halve, round half to even, saturate", ha="left")
+    return axes.figure
+
+
+def draw_rotator():
+    """How a rotator multiplies complex numbers with three real multipliers."""
+    axes = canvas(2.45)
+    rows = high, middle, low = 1.95, 1.3, 0.65  # one for each multiplier
+    adding, times, combine, finish = 0.8, 1.95, 3.05, 3.75
+    for y in (high, low):
+        arrow(axes, (0.32, y), (times - 0.14, y))
+        arrow(axes, (adding, y), (adding, middle + np.sign(y - middle) * 0.08))
+    adder(axes, adding, middle)
+    arrow(axes, (adding + 0.08, middle), (times - 0.14, middle))
+    for y, factor in zip(rows, ("$w_i-w_r$", "$w_r$", "$w_i+w_r$")):
+        box(axes, times, y + 0.32, 0.62, 0.18, factor, fill=STAGES["R1"], edge=STAGES["R1"])
+        arrow(axes, (times, y + 0.23), (times, y + 0.13))
+        box(axes, times, y, 0.28, 0.26, r"$\times$", fontsize=11)
+    axes.plot((times + 0.14, combine), (middle, middle), color=INK, linewidth=0.9)
+    for y, sign, part in ((high, "+", "Im"), (low, "-", "Re")):
+        arrow(axes, (times + 0.14, y), (combine - 0.08, y))
+        arrow(axes, (combine, middle), (combine, y + np.sign(middle - y) * 0.08))
+        adder(axes, combine, y, sign)
+        arrow(axes, (combine + 0.08, y), (finish - 0.27, y))
+        box(axes, finish, y, 0.54, 0.3, "round,\nsaturate", fontsize=8, linespacing=1)
+        arrow(axes, (finish + 0.27, y), (4.35, y))
+        label(axes, 4.4, y, rf"$\mathrm{{{part}}}(xW)$", ha="left")
+    axes.plot((adding, adding, combine), (high, low, middle), "o", color=INK, markersize=2.5)
+    label(axes, 0.28, high, "$x_r$", ha="right")
+    label(axes, 0.28, low, "$x_i$", ha="right")
+    for x, clocks in ((times, 4), (combine, 1), (finish, 1)):
+        label(axes, x, 0.2, counted(clocks, "clock"), color=MUTED, fontsize=8)
     return axes.figure
 
 
@@ -288,8 +331,8 @@ def draw_handshake():
         "10": ("a sample waits", STAGES["B4"]),
         "01": ("no sample", "#dcdcdc"),
     }
-    axes = plt.figure(figsize=(WIDTH, 2.75)).add_axes((0.13, 0.235, 0.86, 0.755))
-    names = [*(f"into {name}" for name in STAGES), "output"]
+    axes = plt.figure(figsize=(WIDTH, 3)).add_axes((0.13, 0.215, 0.86, 0.775))
+    names = ["input", *(f"into {name}" for name in STAGES), "output"]
     for link in range(len(names)):
         for state, (_, color) in states.items():
             cells = [(clock, 1) for clock, (valid, ready) in enumerate(clocks) if valid[~link] + ready[~link] == state]
@@ -374,18 +417,21 @@ def draw_layout():
 
 def draw_area():
     """How much area each function takes in each of the finished layouts."""
-    axes = plt.figure(figsize=(WIDTH, 2.2)).add_axes((0.19, 0.3, 0.8, 0.69))
-    designs = {"fft16": "16 points", "fft32": "32 points", "fft64": "64 points", "fft64-natural": "64 points,\nnatural order"}
-    for place, name in enumerate(designs):
-        results, _, kind = read_layout(name)
+    designs = tables.fft_layouts()
+    bars, below = 0.38 * len(designs), 0.66
+    axes = plt.figure(figsize=(WIDTH, bars + below)).add_axes((0.19, below / (bars + below), 0.8, 0.99 * bars / (bars + below)))
+    for place, design in enumerate(designs.values()):
+        results, _, kind = read_layout(design["design"])
         cell = results["site_um"][0] * results["site_um"][1] / 1e6
         left = 0
         for function, (_, color) in FUNCTIONS.items():
             area = np.count_nonzero(kind == KINDS.index(function)) * cell
             axes.barh(place, area, left=left, height=0.6, color=color, edgecolor="white", linewidth=1)
             left += area
-        axes.annotate(f"{left:.2f}", (left, place), (4, 0), textcoords="offset points", va="center")
-    axes.set_yticks(range(len(designs)), designs.values())
+        axes.annotate(f"{left:.2f}", (left, place), (4, 0), textcoords="offset points", va="center",
+                      bbox={"pad": 0.5, "facecolor": "white", "edgecolor": "none"})
+    names = [f"{points} points" + ",\nnatural order" * natural_order for points, natural_order in designs]
+    axes.set_yticks(range(len(designs)), names)
     axes.invert_yaxis()
     axes.set(xlabel="area of the cells (mm²)", xlim=(0, 1.1 * left))
     axes.grid(axis="x", color=GRID, linewidth=0.5)
@@ -435,14 +481,15 @@ def draw_checks():
 def draw_progress():
     """How the layout of the 64-point FFT changed from one pull request to the next."""
     history = json.loads((DATA / "history.json").read_text())
-    figure = plt.figure(figsize=(WIDTH, 2.1))
+    bars, above = 0.35 * len(history), 0.3
+    figure = plt.figure(figsize=(WIDTH, bars + above))
     panels = (
         ("block (mm²)", lambda layout: layout["block_um2"] / 1e6, "{:.2f}", (0, 2.9), 0.325),
         ("setup slack (ns)", lambda layout: layout["setup_ns"], "{:+.2f}", (-1.5, 1.95), 0.56),
         ("hold slack (ns)", lambda layout: layout["hold_ns"], "{:+.2f}", (0, 0.26), 0.8),
     )
     for title, value, form, limits, left in panels:
-        axes = figure.add_axes((left, 0.03, 0.18, 0.83), xlim=limits, ylim=(len(history) - 0.5, -0.5))
+        axes = figure.add_axes((left, 0, 0.18, bars / (bars + above)), xlim=limits, ylim=(len(history) - 0.5, -0.5))
         axes.set_title(title, fontsize=9, pad=5)
         for place, layout in enumerate(history):
             number = value(layout)
@@ -460,16 +507,95 @@ def draw_progress():
     return figure
 
 
+def chip_signals():
+    """Return {pin: (direction, signal, bit)} for the pins that the example chip uses, from the table in its README."""
+    signals = {}
+    table = (HERE.parent.parent / "examples" / "chip" / "README.md").read_text()
+    row = r"^\| `(\w+)(?:\[(\d+)(?::(\d+))?\])?` \| `?(\w+).*?\| (input|output) \|"
+    for pin, high, low, signal, direction in re.findall(row, table, re.M):
+        if signal != "unused":
+            for bit in range(int(low), int(high) + 1) if low else [high]:
+                name = f"{pin}[{bit}]" if high else pin
+                signals[name] = direction, signal, bit - int(low) if low else None
+    return signals
+
+
+def draw_chip():
+    """The example chip: what its pads are for, and where the stages of its FFT lie."""
+    results, part, kind = read_layout("chip")
+    width, height = results["block_um"]
+    inch = width / 3.2  # um in an inch of the figure
+    beside, above, below = 0.9 * inch, 0.33 * inch, 0.6 * inch
+    figure = plt.figure(figsize=(WIDTH, (height + above + below) / inch))
+    axes = figure.add_axes((0, 0, 1, 1), xlim=(-beside, width + beside), ylim=(-below, height + above), autoscale_on=False)
+    axes.axis("off")
+    axes.add_patch(Rectangle((0, 0), width, height, facecolor="white", edgecolor=INK, linewidth=0.8))
+
+    uses = {"signal": "#a3a3a3", "power": "#4a4a4a", "not used": "white"}
+    signals, sides = chip_signals(), {"left": [], "right": [], "bottom": [], "top": []}
+    for pad in results["pads_um"]:
+        name, *place = pad.split()
+        x, y, wide, high = map(float, place)
+        use = "signal" if name in signals else "power" if name in ("dvdd", "dvss") else "not used"
+        axes.add_patch(Rectangle((x, y), wide, high, facecolor=uses[use], edgecolor=MUTED, linewidth=0.6))
+        if wide > high:
+            sides["left" if x < width / 2 else "right"].append((y, y + high, *signals.get(name, ("", "", None))))
+        else:
+            sides["bottom" if y < height / 2 else "top"].append((x, x + wide, *signals.get(name, ("", "", None))))
+
+    # The point at a place along a side, and at a distance from the chip.
+    points = {
+        "left": lambda along, away: (-away * inch, along),
+        "right": lambda along, away: (width + away * inch, along),
+        "bottom": lambda along, away: (along, -away * inch),
+        "top": lambda along, away: (along, height + away * inch),
+    }
+    for side, pads in sides.items():
+        point = points[side]
+        # Neighbors share a label if they are bits of one signal, or single signals that go the same way.
+        for (direction, bus), group in groupby(sorted(pads), lambda pad: (pad[2], pad[4] is not None and pad[3])):
+            starts, ends, _, names, bits = zip(*group)
+            if not direction:
+                continue
+            middle = (starts[0] + ends[-1]) / 2
+            axes.plot(*zip(point(starts[0], 0.05), point(ends[-1], 0.05)), color=INK, linewidth=0.8)
+            tail, head = (0.17, 0.05) if direction == "input" else (0.05, 0.17)
+            arrow(axes, point(middle, tail), point(middle, head), width=0.8, head=5)
+            text = f"{bus} {min(bits)}" + f"\N{EN DASH}{max(bits)}" * (len(bits) > 1) if bus else ", ".join(names)
+            align = {"left": "right", "right": "left"}.get(side, "center")
+            label(axes, *point(middle, 0.25 if align == "center" else 0.22), text, ha=align)
+
+    colors = np.array([to_rgb(color) for color in ("#7d7d7d", *STAGES.values())])[part]
+    colors[np.isin(kind, (KINDS.index("none"), KINDS.index("clock")))] = to_rgb(EMPTY)
+    left, bottom, right, top = results["core_um"]
+    axes.imshow(colors, extent=(left, right, bottom, top), interpolation="none", aspect="auto", zorder=2)
+    site, row = results["site_um"]
+    for index, name in enumerate(STAGES, 1):
+        y, x = densest(part == index)
+        axes.text(left + x * site, top - y * row, name, ha="center", va="center", fontweight="bold", zorder=3,
+                  bbox={"boxstyle": "round,pad=0.2", "facecolor": "white", "edgecolor": "none"})
+
+    axes.plot((0, 500), (-0.48 * inch, -0.48 * inch), color=INK, linewidth=1.5, solid_capstyle="butt")
+    label(axes, 500 + 0.08 * inch, -0.48 * inch, "500 µm", ha="left")
+    for x, use in ((2.05, "power"), (2.6, "not used")):
+        axes.add_patch(Rectangle(
+            (x * inch, -0.535 * inch), 0.11 * inch, 0.11 * inch, facecolor=uses[use], edgecolor=MUTED, linewidth=0.6))
+        label(axes, (x + 0.17) * inch, -0.48 * inch, use, ha="left")
+    return figure
+
+
 FIGURES = {
     "pipeline": draw_pipeline,
     "signal-flow": draw_signal_flow,
     "butterfly": draw_butterfly,
+    "rotator": draw_rotator,
     "handshake": draw_handshake,
     "accuracy": draw_accuracy,
     "checks": draw_checks,
     "layout": draw_layout,
     "area": draw_area,
     "progress": draw_progress,
+    "chip": draw_chip,
 }
 
 

@@ -1,0 +1,19 @@
+# LibreLane settings for the example chip. They come last, after the template's
+# own and the FFT's, so they win where these differ.
+meta:
+  version: 3
+  flow: Chip
+  substituting_steps:
+    # As in the template: draw the picture once the seal ring is in place.
+    KLayout.Render: null
+    +KLayout.SealRing: KLayout.Render
+    # As for the FFT alone.
+    +OpenROAD.ResizerTimingPostGRT: OpenROAD.RepairDesignPostGRT
+    +OpenROAD.RepairDesignPostGRT-1: OpenROAD.ResizerTimingPostGRT
+    -OpenROAD.DetailedRouting: OpenROAD.RepairAntennasPostGRT
+
+CLOCK_PERIOD: 25 # 40 MHz
+# A clock gate delays its registers' clock by up to 2.3 ns, which the outputs have
+# no time for. Their 17 registers are a group of their own, so this leaves them out.
+SYNTH_CLOCKGATE_MIN_WIDTH: 18
+PL_TARGET_DENSITY_PCT: 60

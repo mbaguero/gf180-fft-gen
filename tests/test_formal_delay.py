@@ -12,6 +12,7 @@ from model.fft import Config
 from test_formal import ROOT, run_solver
 
 DELAY = ROOT / "rtl" / "gf180fft_delay.v"
+ENABLE = ROOT / "rtl" / "gf180fft_enable.v"
 PROPERTIES = ("word_ok", "slot_ok")
 
 SIZES = (16, 32, 64, 128, 256, 512, 1024)
@@ -43,27 +44,34 @@ REORDER_DEPTHS = sorted({
 })
 PROVEN += [(depth, DEFAULT_WIDTH) for depth in REORDER_DEPTHS if (depth, DEFAULT_WIDTH) not in PROVEN]
 
-# The bugs below are seeded in a short line. Each shows within 6 clocks.
+# The bugs below are seeded in a short line, where each shows within 6 clocks.
+# It gets two enables, as a long line would.
 SHORT = 4
 MAX_STEPS = 8
+GROUP = "WORDS_PER_GATE = 64"
 
 # Each entry is (name, depth, text in the delay line, replacement).
-OUTPUT = "assign o_data = shift[WIDTH*DEPTH-1 -: WIDTH];"
-MOVE = "if (en) shift <= {shift[WIDTH*(DEPTH-1)-1:0], i_data}"
+OUTPUT = "assign o_data = words[WIDTH*(DEPTH+1)-1 -: WIDTH];"
+WORDS = "words = {shift, i_data};"
+MOVE = "if (part_en) shift["
 SEEDED_BUGS = [
-    ("one_early", SHORT, OUTPUT, "assign o_data = shift[WIDTH*(DEPTH-1)-1 -: WIDTH];"),
+    ("one_early", SHORT, OUTPUT, "assign o_data = words[WIDTH*DEPTH-1 -: WIDTH];"),
     (
         "one_late", SHORT, OUTPUT,
-        "reg [WIDTH-1:0] late; always @(posedge clk) if (en) late <= shift[WIDTH*DEPTH-1 -: WIDTH]; assign o_data = late;",
+        "reg [WIDTH-1:0] late; always @(posedge clk) if (en) late <= words[WIDTH*(DEPTH+1)-1 -: WIDTH]; assign o_data = late;",
     ),
-    ("ignores_gaps", SHORT, MOVE, MOVE.replace("if (en) ", "")),
-    ("ignores_gaps_when_single", 1, "if (en) shift <= i_data", "shift <= i_data"),
-    ("never_moves_when_single", 1, "if (en) shift <= i_data", "if (~en) shift <= i_data"),
+    ("ignores_gaps", SHORT, MOVE, "shift["),
+    ("ignores_gaps_when_single", 1, MOVE, "shift["),
+    ("never_moves_when_single", 1, MOVE, "if (~part_en) shift["),
     ("changes_during_gap", SHORT, OUTPUT, OUTPUT.replace("= ", "= ~en ? i_data : ")),
-    ("swaps_words", SHORT, MOVE, "if (en) shift <= {shift[WIDTH*(DEPTH-2)-1:0], i_data, shift[WIDTH*(DEPTH-2) +: WIDTH]}"),
-    ("loses_top_bit", SHORT, MOVE, MOVE.replace("i_data", "1'b0, i_data[WIDTH-2:0]")),
+    (
+        "swaps_words", SHORT, WORDS,
+        "words = {shift[WIDTH*(DEPTH-1) +: WIDTH], shift[WIDTH*(DEPTH-2)-1:0], i_data, shift[WIDTH*(DEPTH-2) +: WIDTH]};",
+    ),
+    ("loses_top_bit", SHORT, WORDS, "words = {shift, 1'b0, i_data[WIDTH-2:0]};"),
     # Random data would almost never show this one.
-    ("spoils_one_value", SHORT, MOVE, MOVE.replace("i_data", "i_data ^ (i_data == 32'h600dcafe)")),
+    ("spoils_one_value", SHORT, WORDS, "words = {shift, i_data ^ (i_data == 32'h600dcafe)};"),
+    ("second_part_ignores_gaps", SHORT, ".i_en(en)", ".i_en(en | first > 0)"),
 ]
 
 # Each entry is what the solver must make happen, clock by clock, in a line of 4.
@@ -88,6 +96,7 @@ SITUATIONS = {
 
 
 def solve(folder, options, source=None, depth=SHORT, width=DEFAULT_WIDTH, prepare="memory; simplemap; opt_clean;"):
+    source = (source or DELAY.read_text()) + ENABLE.read_text()
     # Plain gates make the longest proofs about three times as fast.
     return run_solver(folder, DELAY, {"WIDTH": width, "DEPTH": depth}, options, source=source, prepare=prepare)
 
@@ -106,7 +115,8 @@ def test_delay_returns_every_word_on_time(tmp_path, depth, width):
 @pytest.mark.parametrize("name,depth,old,new", SEEDED_BUGS, ids=[bug[0] for bug in SEEDED_BUGS])
 def test_seeded_bug_has_a_counterexample(tmp_path, name, depth, old, new):
     source = DELAY.read_text()
-    assert source.count(old) == 1
+    assert source.count(old) == source.count(GROUP) == 1
+    source = source.replace(GROUP, f"WORDS_PER_GATE = {SHORT // 2}")
     # Only the rule about the ports. The other could fail for a harmless change.
     options = f"-tempinduct-baseonly -maxsteps {MAX_STEPS} -prove word_ok 1"
     assert "base case: FAIL!" in solve(tmp_path, options, source=source.replace(old, new), depth=depth)

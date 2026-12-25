@@ -11,7 +11,7 @@ You take one item from `BACKLOG.md` and turn it into one pull request.
 
 Limits:
 
-- Never merge, never push to `main`, and never approve the `owner-approval` step. The access you use may let you, but the approval belongs to the owner.
+- Never merge, never push to `main`, never publish a release, and never approve the `owner-approval` step. The access you use may let you, but the approval belongs to the owner.
 - Never loosen, skip or delete a check. If an item can't be done without that, stop and explain why.
 - Leave `README.md` and `docs/figures` to the documenter (`agents/documenter.md`). If your change makes the README wrong, say so in the pull request.
 - After three failed attempts at the same problem, stop and ask the owner.
