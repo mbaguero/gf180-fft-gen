@@ -231,7 +231,7 @@ module {name} (
         else if (i_ready) in_valid <= i_valid;
     end
 
-    always @(posedge clk) if (i_ready) begin
+    always @(posedge clk) if (i_valid & i_ready) begin
         in_re <= i_{first};
         in_im <= i_{second};
     end

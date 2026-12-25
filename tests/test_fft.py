@@ -31,7 +31,7 @@ SEEDED_BUGS = [
     ("input_never_stops_sender", "fft64", "i_ready = ~in_valid | ready[0]", "i_ready = 1'b1"),
     ("input_at_half_speed", "fft64", "i_ready = ~in_valid | ready[0]", "i_ready = ~in_valid"),
     ("input_ignores_gaps", "fft64", "in_valid <= i_valid", "in_valid <= 1'b1"),
-    ("input_forgets_waiting_sample", "fft64", "if (i_ready) begin", "begin"),
+    ("input_forgets_waiting_sample", "fft64", "if (i_valid & i_ready) begin", "begin"),
     # This register clears at power-up, but not at a later reset.
     ("input_survives_reset", "fft64", "if (rst) in_valid <= 1'b0", "if (rst) in_valid <= in_valid === 1'b1"),
     ("turn_by_plus_j", "gf180fft_butterfly", "turn ? minus_im : plus_im", "turn ? plus_im : minus_im"),
@@ -61,6 +61,9 @@ SEEDED_BUGS = [
     ("rotator_never_waits", "gf180fft_rotator", "~sum_valid | clamp_ready", "1'b1"),
     ("twiddle_ignores_stalls", "gf180fft_rotator", "if (i_valid & i_ready) o_index", "if (i_valid) o_index"),
     ("multiplier_never_waits", "gf180fft_mul", "~o_valid | o_ready", "1'b1"),
+    ("multiplier_loads_too_early", "gf180fft_mul", "step & valid_q[1]", "step & valid_q[0]"),
+    ("rotator_misses_a_sum", "gf180fft_rotator", "sum_ready & (&product_valid)", "sum_ready & i_valid"),
+    ("rotator_misses_a_result", "gf180fft_rotator", "clamp_ready & sum_valid", "clamp_ready & i_valid"),
     ("marker_ignores_stalls", "fft64", "else if (o_valid & o_ready) count", "else if (o_valid) count"),
     ("marker_off_by_one", "fft64", "count == 6'd0", "count == 6'd1"),
     ("twiddle_off_by_one", "fft64_twiddle64", "6'd21: {o_re, o_im} = {16'd", "6'd21: {o_re, o_im} = 32'd1 ^ {16'd"),

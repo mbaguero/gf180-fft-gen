@@ -90,11 +90,11 @@ module gf180fft_rotator #(
     end
 
     always @(posedge clk) begin
-        if (sum_ready) begin
+        if (sum_ready & (&product_valid)) begin
             sum_re <= shared - {im_part[PRODUCT-1], im_part};
             sum_im <= shared + {re_part[PRODUCT-1], re_part};
         end
-        if (clamp_ready) begin
+        if (clamp_ready & sum_valid) begin
             o_re <= clamp(round(sum_re));
             o_im <= clamp(round(sum_im));
         end

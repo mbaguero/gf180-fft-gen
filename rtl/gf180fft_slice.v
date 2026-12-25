@@ -39,9 +39,11 @@ module gf180fft_slice #(
         end
     end
 
+    // Each register loads only when it gets a new sample, so that its clock can
+    // stop otherwise.
     always @(posedge clk) begin
-        if (i_ready) spare <= i_data;
-        if (step) o_data <= full ? spare : i_data;
+        if (take & ~step) spare <= i_data;
+        if (step & (full | take)) o_data <= full ? spare : i_data;
     end
 
 endmodule

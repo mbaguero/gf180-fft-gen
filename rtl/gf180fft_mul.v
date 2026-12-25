@@ -62,17 +62,25 @@ module gf180fft_mul #(
         end
     end
 
-    // Only the top quarter of b carries a sign. The others get a leading zero.
-    always @(posedge clk) if (step) begin
-        a_q     <= i_a;
-        b_q     <= i_b;
-        part0_q <= $signed(a_q) * $signed({1'b0, b_q[Q0-1:0]});
-        part1_q <= $signed(a_q) * $signed({1'b0, b_q[LOW-1:Q0]});
-        part2_q <= $signed(a_q) * $signed({1'b0, b_q[LOW+Q2-1:LOW]});
-        part3_q <= $signed(a_q) * $signed(b_q[B_WIDTH-1:LOW+Q2]);
-        low_q   <= {part1_q, {Q0{1'b0}}} + {{Q1{part0_q[A_WIDTH+Q0-1]}}, part0_q};
-        high_q  <= {part3_q, {Q2{1'b0}}} + {{Q3{part2_q[A_WIDTH+Q2-1]}}, part2_q};
-        o_p     <= {high_q, {LOW{1'b0}}} + {{HIGH{low_q[A_WIDTH+LOW-1]}}, low_q};
+    // Each register loads only when a valid sample arrives, so that its clock can
+    // stop otherwise. Only the top quarter of b carries a sign. The others get a
+    // leading zero.
+    always @(posedge clk) begin
+        if (step & i_valid) begin
+            a_q <= i_a;
+            b_q <= i_b;
+        end
+        if (step & valid_q[0]) begin
+            part0_q <= $signed(a_q) * $signed({1'b0, b_q[Q0-1:0]});
+            part1_q <= $signed(a_q) * $signed({1'b0, b_q[LOW-1:Q0]});
+            part2_q <= $signed(a_q) * $signed({1'b0, b_q[LOW+Q2-1:LOW]});
+            part3_q <= $signed(a_q) * $signed(b_q[B_WIDTH-1:LOW+Q2]);
+        end
+        if (step & valid_q[1]) begin
+            low_q  <= {part1_q, {Q0{1'b0}}} + {{Q1{part0_q[A_WIDTH+Q0-1]}}, part0_q};
+            high_q <= {part3_q, {Q2{1'b0}}} + {{Q3{part2_q[A_WIDTH+Q2-1]}}, part2_q};
+        end
+        if (step & valid_q[2]) o_p <= {high_q, {LOW{1'b0}}} + {{HIGH{low_q[A_WIDTH+LOW-1]}}, low_q};
     end
 
 endmodule
