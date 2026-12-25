@@ -34,17 +34,31 @@ def fft_layouts():
     return dict(sorted(layouts.items()))
 
 
+def design_name(points, natural_order):
+    return f"{points}, natural order" if natural_order else str(points)
+
+
 def layouts():
     return markdown(
         ["Points", "Block (mm²)", "Size (mm)", "Setup slack (ns)", "Hold slack (ns)"],
         [
             [
-                f"{points}, natural order" if natural_order else points,
+                design_name(*design),
                 f"{layout['block_um2'] / 1e6:.2f}",
                 " × ".join(f"{side / 1000:.2f}" for side in layout["block_um"]),
                 *(f"{min(layout[check].values()):.2f}" for check in ("setup_ns", "hold_ns")),
             ]
-            for (points, natural_order), layout in fft_layouts().items()
+            for design, layout in fft_layouts().items()
+        ],
+    )
+
+
+def power():
+    return markdown(
+        ["Points", "Busy (mW)", "Idle (mW)", "Energy per frame (nJ)"],
+        [
+            [design_name(*design), *(f"{layout['power'][value]:.0f}" for value in ("busy_mw", "idle_mw", "frame_nj"))]
+            for design, layout in fft_layouts().items() if "power" in layout
         ],
     )
 
@@ -57,14 +71,13 @@ def sizes():
             sum(stage[0] == "rotator" for stage in plan_stages(points)),
             latency(Config(points)),
             latency(Config(points, natural_order=True)),
-            "clean" if (points, False) in fft_layouts() else "not yet",
         ])
-    return markdown(["Points", "Rotators", "Latency (clocks)", "In natural order", "Layout"], rows)
+    return markdown(["Points", "Rotators", "Latency (clocks)", "In natural order"], rows)
 
 
 def fill():
     text = README.read_text()
-    for table in (layouts, sizes):
+    for table in (layouts, sizes, power):
         place = rf"(?<=<!-- table: {table.__name__} -->\n).*?(?=<!-- end -->)"
         text, count = re.subn(place, table(), text, flags=re.S)
         if count != 1:

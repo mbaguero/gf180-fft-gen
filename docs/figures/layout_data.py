@@ -18,6 +18,8 @@ the design:
 - NAME.png shows where each part of the design lies. Each pixel is one site of
   one row of cells, and its value is 16 * part + kind. The parts count the
   stages of the pipeline from 1. KINDS lists the kinds.
+
+For a whole chip, NAME.json also says where its core and its pads lie.
 """
 
 import argparse
@@ -35,6 +37,9 @@ MARK = "figure data"
 
 # What a cell is for. "none" is filler, and cells that hold no logic.
 KINDS = ("none", "delay line", "register", "gate", "clock", "repair")
+
+# Width and depth in um of all the foundry's pad cells (gf180mcu_fd_io), from their LEF files.
+PAD_UM = 75, 350
 
 METRICS = {
     "block_um2": "design__die__area",
@@ -61,8 +66,8 @@ def is_output(kind, pin):
 
 
 def stage_of(net):
-    """Return the number of the pipeline stage that a net's name starts with, counted from 1, or 0."""
-    match = re.match(r"u_stage(\d+)\.", net)
+    """Return the number of the pipeline stage that a net's name puts it in, counted from 1, or 0."""
+    match = re.search(r"(?:^|\.)u_stage(\d+)\.", net)
     return int(match[1]) + 1 if match else 0
 
 
@@ -140,6 +145,15 @@ def png(width, lines):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
 
 
+def placed(design, library):
+    """Return (instance, cell type, x, y, orientation) of each cell of a library. `design` is the text of a DEF file."""
+    cells = rf"^\s*- (\S+) ({library}__\w+)[^;]*?\+ (?:PLACED|FIXED) \( (-?\d+) (-?\d+) \) (\w+)"
+    return [
+        (name.replace("\\", ""), kind, int(x), int(y), turn)
+        for name, kind, x, y, turn in re.findall(cells, design, re.M)
+    ]
+
+
 def draw_placement(design, classes):
     """Return a picture of the placed cells. `design` is the text of a DEF file."""
     rows = [
@@ -151,8 +165,8 @@ def draw_placement(design, classes):
     left = min(x for x, _, _, _ in rows)
     width = max((x - left) // site + count for x, _, count, _ in rows)
     in_row = defaultdict(list)
-    for name, x, y in re.findall(r"^\s*- (\S+) [^;]*?\+ (?:PLACED|FIXED) \( (-?\d+) (-?\d+) \)", design, re.M):
-        in_row[int(y)].append((int(x), name.replace("\\", "")))
+    for name, _, x, y, _ in placed(design, r"gf180mcu_fd_sc_\w+"):
+        in_row[y].append((x, name))
     # Filler cells leave no gaps, so each cell reaches as far as the next one.
     lines = []
     for bottom in reversed(heights):
@@ -165,6 +179,18 @@ def draw_placement(design, classes):
             line[first:last] = bytes([16 * part + KINDS.index(kind)]) * (last - first)
         lines.append(bytes(line))
     return png(width, lines)
+
+
+def find_pads(design, cells, units):
+    """Return "NAME X Y WIDTH HEIGHT" in um for each pad of a chip. NAME is that of its pin, or dvdd or dvss."""
+    pads = []
+    for name, kind, x, y, turn in placed(design, "gf180mcu_fd_io"):
+        kind = kind.split("__")[1]
+        if not re.match("fill|cor", kind):
+            pins = {} if kind in ("dvdd", "dvss") else cells[name][1]
+            width, height = PAD_UM if turn.strip("F") in "NS" else PAD_UM[::-1]
+            pads.append(f"{pins.get('PAD') or pins.get('ASIG5V') or kind} {x / units:g} {y / units:g} {width} {height}")
+    return pads
 
 
 def print_layout(folder):
@@ -184,10 +210,14 @@ def print_layout(folder):
     power = folder / "power.json"
     if power.exists():  # only FFTs have one
         result["power"] = json.loads(power.read_text())
+    cells = read_netlist(next(folder.glob("nl/*.nl.v")).read_text())
+    pads = find_pads(definition, cells, units)
+    if pads:  # only chips have any
+        result["core_um"] = [float(side) for side in metrics["design__core__bbox"].split()]
+        result["pads_um"] = pads
     print(f"{MARK} json {json.dumps(result)}")
 
-    classes = classify(read_netlist(next(folder.glob("nl/*.nl.v")).read_text()))
-    text = base64.b64encode(draw_placement(definition, classes)).decode()
+    text = base64.b64encode(draw_placement(definition, classify(cells))).decode()
     for start in range(0, len(text), 1000):
         print(f"{MARK} png {text[start:start + 1000]}")
 

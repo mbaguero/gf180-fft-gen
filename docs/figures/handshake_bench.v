@@ -1,4 +1,5 @@
-// Prints valid and ready of every link of a 64-point FFT, once per clock.
+// Prints valid and ready of every link of a 64-point FFT, once per clock. The
+// FFT's own input comes last.
 //
 // By then the FFT has been streaming for a while. The sender pauses for 4
 // clocks, and later the receiver for 12.
@@ -32,7 +33,7 @@ module handshake_bench;
         i_valid = ~rst & ~(clock >= 4 && clock < 8);
         o_ready = ~(clock >= 36 && clock < 48);
         #1;
-        if (clock >= 0) $display("%b %b", dut.valid, dut.ready);
+        if (clock >= 0) $display("%b%b %b%b", dut.valid, i_valid, dut.ready, i_ready);
         if (clock == 63) $finish;
         clock = clock + 1;
     end
