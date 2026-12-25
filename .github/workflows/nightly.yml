@@ -49,6 +49,7 @@ jobs:
           {"name": "fft32", "options": "--points 32"},
           {"name": "fft64-natural", "options": "--points 64 --natural-order"},
           {"name": "fft64-24bit", "options": "--points 64 --width 24 --twiddle-width 24"},
+          {"name": "fft64-flipflops", "options": "--points 64 --latches off"},
           {"name": "fft128", "options": "--points 128"},
           {"name": "fft256", "options": "--points 256"},
           {"name": "fft512", "options": "--points 512"}

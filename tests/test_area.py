@@ -11,7 +11,13 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 
 # Clean layouts for 40 MHz that no workflow repeats, in um2.
-TRIALS = {"--points 64 --width 8 --twiddle-width 8": 464950, "--points 64 --width 12 --twiddle-width 12": 733970}
+TRIALS = {
+    "--points 64 --width 8 --twiddle-width 8": 404562,
+    "--points 64 --width 12 --twiddle-width 12": 640893,
+    "--points 64 --width 20 --twiddle-width 20": 1277310,
+    "--points 256 --latches off": 2262080,
+    "--points 64 --width 24 --twiddle-width 24 --latches off": 1918450,
+}
 
 
 def finished_layouts():
