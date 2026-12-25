@@ -35,6 +35,14 @@ def cut(path, first):
     replace(path, text[text.index("\n" + first) + 1 :], "")
 
 
+def shared_settings(fft):
+    """Return those of the FFT's own settings that suit the chip too. They repair the layout.
+
+    The ones before them give a block its name, size, clock and metal layers.
+    """
+    return fft[fft.index("# Check every corner") :]
+
+
 def create(output):
     output = Path(output)
     output.mkdir(parents=True)
@@ -54,10 +62,8 @@ def create(output):
     lines = [f"- dir::../{file.relative_to(output)}\n" for file in files]
     replace(settings / "config.yaml", "- dir::../src/chip_core.sv\n", "".join(lines))
 
-    # Of the FFT's own settings, the chip takes those that repair the layout.
-    # The ones before them give a block its name, size and clock.
-    fft = (output / "fft64" / "config.yaml").read_text()
-    (settings / "fft.yaml").write_text(fft[fft.index("# Check every corner") :])
+    (settings / "fft.yaml").write_text(shared_settings((output / "fft64" / "config.yaml").read_text()))
+    shutil.copy(output / "fft64" / "synthesis.abc", settings)
     shutil.copy(HERE / "config.yaml", settings / "chip.yaml")
     shutil.copy(HERE / "chip_top.sdc", settings)  # in place of the template's
 

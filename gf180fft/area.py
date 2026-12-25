@@ -19,8 +19,8 @@ def cell_area(config, lines):
     rotators = (config.stages - 1) // 2
     return (
         67.5 * stored
-        + 1160 * config.stages * config.width
-        + rotators * (322 * config.width * config.twiddle_width + 1500 * (config.width + config.twiddle_width))
+        + 1260 * config.stages * config.width
+        + rotators * (353 * config.width * config.twiddle_width + 1100 * (config.width + config.twiddle_width))
     )
 
 

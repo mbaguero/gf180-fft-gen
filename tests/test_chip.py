@@ -7,6 +7,7 @@ finished netlist, which also needs PDK_ROOT, the folder that holds gf180mcuD.
 
 import os
 import re
+import runpy
 import shutil
 import subprocess
 from pathlib import Path
@@ -18,7 +19,8 @@ from netlist import build, cell_models, run_stream, stream
 from simulation import simulate
 
 TESTS = Path(__file__).resolve().parent
-RTL = TESTS.parent / "examples" / "chip" / "rtl"
+CHIP = TESTS.parent / "examples" / "chip"
+RTL = CHIP / "rtl"
 BENCH = TESTS / "chip_bench.v"
 TEST_COUNT = 5
 
@@ -58,6 +60,18 @@ def write_chip(folder):
 
 def test_readme_gives_the_signature():
     assert re.search(r"^    ([0-9A-F]{8})$", README, re.MULTILINE)[1] == f"{signature():08X}"
+
+
+def test_chip_takes_only_the_shared_settings(tmp_path):
+    """The other settings of the FFT suit only a block. The chip has a size, a clock and metal layers of its own."""
+    generate(CONFIG, tmp_path / "fft64")
+    settings = (tmp_path / "fft64" / "config.yaml").read_text()
+    shared = runpy.run_path(str(CHIP / "create.py"))["shared_settings"](settings)
+    names, shared_names = (set(re.findall(r"^(\w+):", text, re.MULTILINE)) for text in (settings, shared))
+    assert names - shared_names == {
+        "meta", "DESIGN_NAME", "VERILOG_FILES", "CLOCK_PORT", "CLOCK_PERIOD", "PNR_SDC_FILE", "SIGNOFF_SDC_FILE",
+        "FP_CORE_UTIL", "FP_ASPECT_RATIO", "PL_TARGET_DENSITY_PCT", "PDN_MULTILAYER", "RT_MAX_LAYER",
+    }
 
 
 def test_pins(tmp_path):

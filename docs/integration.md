@@ -144,6 +144,7 @@ If you lay out the FFT together with your logic, these values apply to the pins 
 | `summary.json` | The latency, the scaling, the accuracy and what the design costs, with an estimate of its area. No tool needs it |
 | `config.yaml` | LibreLane settings that lay out the FFT as a block of its own. Its comments give the reasons |
 | `fft64.sdc` | The timing constraints. `config.yaml` points to it |
+| `synthesis.abc` | How to turn the logic into gates. `config.yaml` points to it |
 | `pdn.tcl` | Only with [SRAM](../README.md#sram): the power straps over the macros. `config.yaml` points to it |
 | `stubs/` | Only with SRAM: stand-ins for the macros, for lint, simulation and synthesis. A layout doesn't use them |
 
@@ -190,20 +191,13 @@ Without samples, nearly all registers have their clock stopped, so an FFT takes 
 
 ### Together with your logic
 
-The [example chip](../examples/chip/README.md) does this. Its core is one layout with an FFT, the logic for the pins and a self-test. Start from a copy of `config.yaml` and `fft64.sdc`. Set `DESIGN_NAME` to your top module, add your files to `VERILOG_FILES`, and check `CLOCK_PORT` and `CLOCK_PERIOD`. The other settings were tuned for an FFT alone, so they may not suit your design. With SRAM, also put the FFT's instance name in front of each name under `instances`, as in `u_fft.u_stage0.u_delay`.
+The [example chip](../examples/chip/README.md) does this. Its core is one layout with an FFT, the logic for the pins and a self-test. Start from a copy of `config.yaml`, `fft64.sdc` and `synthesis.abc`. Set `DESIGN_NAME` to your top module, add your files to `VERILOG_FILES`, and check `CLOCK_PORT` and `CLOCK_PERIOD`. The other settings were tuned for an FFT alone, so they may not suit your design. With SRAM, also put the FFT's instance name in front of each name under `instances`, as in `u_fft.u_stage0.u_delay`.
 
 ### As a finished block in a chip
 
 This project hasn't tried this yet. What follows comes from LibreLane's guides to [macros](https://github.com/librelane/librelane/blob/3.1.0/docs/source/usage/using_macros.md) and [power grids](https://github.com/librelane/librelane/blob/3.1.0/docs/source/usage/pdn.md). The [wafer.space template](https://github.com/wafer-space/gf180mcu-project-template) shows a whole chip with macros in it.
 
-1. **Leave the top metal to the chip.** The settings in `config.yaml` put power straps on Metal4 and Metal5, but the chip's own straps need to cross the block on Metal5. Add these lines before you lay out the block. No layout has been run with them.
-
-   ```yaml
-   PDN_MULTILAYER: false
-   RT_MAX_LAYER: Metal4
-   ```
-
-2. **Add the block to the chip's settings**, with its files, its place and its power:
+1. **Add the block to the chip's settings**, with its files, its place and its power. The block leaves Metal5 free, so the chip's own straps and wires can cross it there. Only an FFT with SRAM uses that layer itself.
 
    ```yaml
    MACROS:
@@ -221,6 +215,6 @@ This project hasn't tried this yet. What follows comes from LibreLane's guides t
    PDN_MACRO_CONNECTIONS: ["u_core.u_fft VDD VSS VDD VSS"]
    ```
 
-3. **Check the timing of the whole chip, above all hold at the FFT's inputs.** The block expects them to change 5 ns after the clock edge, but a flip-flop next to it changes much sooner. LibreLane finds such errors only if it has `nl` and `spef`, or `lib`. Otherwise it treats the block as a black box.
+2. **Check the timing of the whole chip, above all hold at the FFT's inputs.** The block expects them to change 5 ns after the clock edge, but a flip-flop next to it changes much sooner. LibreLane finds such errors only if it has `nl` and `spef`, or `lib`. Otherwise it treats the block as a black box.
 
-4. **Keep the FFT's signals inside the chip.** At 16 bits it has 71 of them, more than the template has pads for. The [example chip](../examples/chip/README.md) sends every sample in two halves instead.
+3. **Keep the FFT's signals inside the chip.** At 16 bits it has 71 of them, more than the template has pads for. The [example chip](../examples/chip/README.md) sends every sample in two halves instead.
