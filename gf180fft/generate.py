@@ -345,6 +345,12 @@ meta:
     +OpenROAD.RepairDesignPostGRT-1: OpenROAD.ResizerTimingPostGRT
     # The first antenna repair is lost when the steps above choose new routes.
     -OpenROAD.DetailedRouting: OpenROAD.RepairAntennasPostGRT
+    # A step that has added a diode goes on rerouting until its last round, even
+    # with no violation left. Several short steps don't waste that time.
+    +OpenROAD.RepairAntennasPostDRT: OpenROAD.RepairAntennasPostDRT
+    +OpenROAD.RepairAntennasPostDRT-1: OpenROAD.RepairAntennasPostDRT
+    +OpenROAD.RepairAntennasPostDRT-2: OpenROAD.RepairAntennasPostDRT
+    +OpenROAD.RepairAntennasPostDRT-3: OpenROAD.RepairAntennasPostDRT
 
 DESIGN_NAME: {name}
 VERILOG_FILES:
@@ -448,9 +454,9 @@ GRT_RESIZER_HOLD_SLACK_MARGIN: 0.15
 # The first routes of larger FFTs don't quite fit, but the final ones do.
 GRT_ALLOW_CONGESTION: true
 
-# Each round adds antenna diodes and reroutes, which can expose another net.
-# The rounds stop early once none is left. The default of 3 was too few.
-DRT_ANTENNA_REPAIR_ITERS: 10
+# Each round adds antenna diodes and reroutes, which can expose another net. This
+# allows for ten rounds, two in each of the steps above. Three were too few.
+DRT_ANTENNA_REPAIR_ITERS: 2
 """
     return settings + macro_settings(macros, ASPECT_RATIO) if macros else settings
 
