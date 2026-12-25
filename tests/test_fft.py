@@ -7,7 +7,7 @@ from dataclasses import asdict
 
 import pytest
 from gf180fft.generate import generate, module_name
-from model.fft import Config
+from model.fft import Config, twiddle_table
 from simulation import simulate, stand_ins
 
 TEST_COUNT = 11
@@ -42,7 +42,10 @@ SEEDED_BUGS = [
     ("ignores_gaps", "gf180fft_butterfly", ".en    (take)", ".en    (1'b1)"),
     ("rotator_truncates", "gf180fft_rotator", "x[FRACTION-1] & (x[FRACTION] | (|x[FRACTION-2:0]))", "1'b0"),
     ("rotator_wraps", "gf180fft_rotator", "x[WIDTH+2:WIDTH-1] == {4{x[WIDTH+2]}}", "1'b1"),
-    ("rotator_conjugates", "gf180fft_rotator", "re_re} - {im_im", "re_re} + {im_im"),
+    ("rotator_conjugates", "gf180fft_rotator", "shared - {im_part", "shared + {im_part"),
+    ("rotator_swaps_difference", "gf180fft_rotator", "w_diff = i_w_im - i_w_re", "w_diff = i_w_re - i_w_im"),
+    ("rotator_sum_overflows", "gf180fft_rotator", "{i_re[WIDTH-1], i_re} + {i_im[WIDTH-1], i_im}",
+     "$signed({i_re + i_im})"),
     ("short_delay", "gf180fft_delay", "shift[WIDTH*DEPTH-1 -: WIDTH]", "shift[WIDTH-1:0]"),
     ("ignores_receiver", "gf180fft_slice", "~o_valid | o_ready", "1'b1"),
     ("never_stops_sender", "gf180fft_slice", "i_ready <= ~next_full", "i_ready <= 1'b1"),
@@ -108,6 +111,16 @@ def test_seeded_bug_is_caught(tmp_path, name, module, old, new):
     assert failed > 0
 
 
+@pytest.mark.parametrize("width", range(8, 25))
+def test_twiddle_sums_fit(width):
+    """The rotator keeps the sum and the difference of a factor's two parts in as many bits as each part has."""
+    limit = 1 << (width - 1)
+    for size in (8, 16, 32, 64, 128, 256, 512, 1024):
+        for re, im in twiddle_table(size, width):
+            assert -limit <= im - re < limit
+            assert -limit <= im + re < limit
+
+
 @pytest.mark.parametrize("natural_order", [False, True])
 @pytest.mark.parametrize("points", [16, 32, 64, 128, 256, 512, 1024])
 def test_lint(tmp_path, points, natural_order):
@@ -128,7 +141,7 @@ def measure_cost(files, config, folder):
     )
     design = json.loads((folder / "design.json").read_text())["modules"][module_name(config)]
     bits = {name: len(net["bits"]) for name, net in design["netnames"].items()}
-    multipliers = [name for name in bits if re.fullmatch(r"u_stage\d+\.u_re_re\.o_p", name)]
+    multipliers = [name for name in bits if re.fullmatch(r"u_stage\d+\.u_shared\.o_p", name)]
     lines = sorted(
         (int(match[1]), bits[name], bits[f"u_stage{match[1]}.u_delay.i_data"])
         for name in bits if (match := re.fullmatch(r"u_stage(\d+)\.u_delay\.shift", name))
