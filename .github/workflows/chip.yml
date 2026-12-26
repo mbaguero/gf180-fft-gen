@@ -80,7 +80,7 @@ jobs:
           # into PDK_ROOT, so point at the one version it downloaded.
           export PDK_ROOT=$(ls -d "$PDK_ROOT"/ciel/gf180mcu/versions/*)
           CHIP_NETLIST="$RUN/final/nl/chip_top.nl.v ${{ inputs.block && 'build/chip/fft64/final/nl/fft64.nl.v' || '' }}" \
-            python3 -m pytest tests/test_chip.py -k finished
+            python3 -m pytest -n auto --durations 0 tests/test_chip.py -k finished
       - name: Run the precheck
         if: always()
         run: |

@@ -179,21 +179,25 @@ def test_finished_netlist(tmp_path):
     check_on_board([cell_models(tmp_path / "cells"), *netlists], tmp_path)
 
 
-def run_benches(netlist, models, tmp_path, *options, icarus="", inputs_change=0, period=25):
-    """Stream frames through the pins of a chip in Icarus, and run its self-test. Return the output of both."""
+def run_benches(netlist, models, tmp_path, *options, delays=(), icarus="", inputs_change=0, period=25):
+    """Stream frames through the pins of a chip in Icarus, and run its self-test. Return the output of both.
+
+    `netlist` and its SDF file in `delays` give the chip the name that the testbench has for it.
+    """
     generate(CONFIG, tmp_path / "fft64")
     testbench = tmp_path / "fft64" / "test" / "fft64_tb.v"
     text = testbench.read_text()
     assert text.count("    fft64 u_fft (") == 1
     testbench.write_text(text.replace("    fft64 u_fft (", "    chip_as_fft u_fft ("))
-    board = tmp_path / "chip_netlist.v"
-    board.write_text(re.sub(r"\bchip_top\b", "chip_netlist", netlist.read_text()))
+    for file in (netlist, *delays):
+        (tmp_path / file.name).write_text(re.sub(r"\bchip_top\b", "chip_netlist", file.read_text()))
     outputs = []
     benches = ("fft64_tb", ["-Pfft64_tb.MARGIN=0.1", testbench]), ("chip_self_test_tb", [])
     for toplevel, files in benches:
         subprocess.run(
             [f"{icarus}iverilog", "-g2005", f"-DINPUTS_CHANGE={inputs_change}", f"-P{toplevel}.PERIOD={period}",
-             *options, "-s", toplevel, "-o", tmp_path / toplevel, BENCH, DELAYS_BENCH, *files, board, *models], check=True,
+             *options, "-s", toplevel, "-o", tmp_path / toplevel,
+             BENCH, DELAYS_BENCH, *files, tmp_path / netlist.name, *models], check=True,
         )
         run = [f"{icarus}vvp", "-n", tmp_path / toplevel]
         outputs.append(subprocess.run(run, cwd=tmp_path / "fft64", check=True, capture_output=True, text=True).stdout)
@@ -231,9 +235,9 @@ def test_finished_netlist_with_delays(tmp_path, corner, pick, inputs_change, spe
     )
     outputs = run_benches(
         timed / "netlist.v", [timed / "cells.v"], tmp_path, "-gspecify", "-ginterconnect", f"-T{pick}",
-        f'-DDELAYS="{timed / "delays.sdf"}"', icarus=os.environ["ICARUS_13"] + "/", inputs_change=inputs_change,
-        period=25 / speed,
+        f'-DDELAYS="{tmp_path / "delays.sdf"}"', delays=[timed / "delays.sdf"], icarus=os.environ["ICARUS_13"] + "/",
+        inputs_change=inputs_change, period=25 / speed,
     )
-    assert not any("SDF" in output for output in outputs), [output[-1000:] for output in outputs]
+    assert not re.findall(r".*\bSDF\b.*", "".join(outputs))
     passed = "PASS" in outputs[0], bool(re.fullmatch(SELF_TEST, outputs[1]))
     assert passed == (speed == 1, speed == 1), [output[-1000:] for output in outputs]
