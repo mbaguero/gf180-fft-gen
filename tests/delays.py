@@ -17,7 +17,6 @@ from typing import NamedTuple
 
 LIBRARY = "gf180mcu_fd_sc_mcu7t5v0"
 SRAM = "gf180mcu_fd_ip_sram"
-IO_DELAY = 0.2  # of a clock period, as in LibreLane's timing rules for the inputs and outputs
 
 CHECK = """\
 `timescale 1ns / 1ps
@@ -247,40 +246,18 @@ def add_delays(netlist, sdf, logic, pick):
     return "\n".join([CHECK, *(model(*item) for item in sorted(cells.items())), text])
 
 
-def top_level(name, width, period, high):
-    """Return a module that takes the place of an FFT in its testbench, around the netlist {name}_netlist.
+def simulate(verilog, folder, name, build_dir, period, high=0.5):
+    """Run the testbench that the generator wrote into a folder on Verilog from `add_delays`. Return its output.
 
-    The testbench changes the inputs 1 ns after a clock edge, and reads the outputs
-    1 ns before the next. The timing rules leave less time than that on both sides.
-    `high` is for how much of its period the clock is high, up to one half.
+    `high` is the part of its period for which the clock is high. Violations count once the reset is over.
     """
-    inputs = {"rst": 1, "i_valid": 1, "o_ready": 1, "i_re": width, "i_im": width}
-    outputs = {"i_ready": 1, "o_valid": 1, "o_first": 1, "o_re": width, "o_im": width}
-    ports = [f"input wire [{bits - 1}:0] {port}" for port, bits in inputs.items()]
-    ports += [f"output wire [{bits - 1}:0] {port}" for port, bits in outputs.items()]
-    wait = IO_DELAY * period - 1
-    wires = [f"    wire [{bits - 1}:0] inner_{port};\n" for port, bits in {**inputs, **outputs}.items()]
-    wires += [f"    assign #({wait}) inner_{port} = {port};\n" for port in inputs]
-    wires += [f"    assign #({wait}) {port} = inner_{port};\n" for port in outputs]
-    return f"""\
-module {name} (input wire clk, {", ".join(ports)});
-    wire late;
-    assign #({high * period}) late = clk;
-{"".join(wires)}\
-    {name}_netlist u_netlist (.clk(clk & ~late), {", ".join(f".{port}(inner_{port})" for port in [*inputs, *outputs])});
-    always @(negedge inner_rst) timing.watch = 1'b1;
-endmodule
-"""
-
-
-def simulate(verilog, folder, name, width, build_dir, period, high=0.5):
-    """Run the testbench that the generator wrote into a folder on Verilog from `add_delays`. Return its output."""
     build_dir = Path(build_dir)
     build_dir.mkdir(parents=True, exist_ok=True)
-    verilog = verilog.replace(f"module {name} (", f"module {name}_netlist (")
-    (build_dir / "timed.v").write_text(verilog + top_level(name, width, period, high))
+    watch = f"module start; always @(negedge {name}_tb.rst) timing.watch = 1'b1; endmodule\n"
+    (build_dir / "timed.v").write_text(verilog + watch)
     subprocess.run(
-        ["iverilog", "-g2012", "-o", "timed", "-s", f"{name}_tb", "-s", "timing", f"-P{name}_tb.PERIOD={period}",
+        ["iverilog", "-g2012", "-o", "timed", "-s", f"{name}_tb", "-s", "timing", "-s", "start",
+         f"-P{name}_tb.PERIOD={period}", f"-P{name}_tb.HIGH={high}",
          "timed.v", str(Path(folder).resolve() / "test" / f"{name}_tb.v")],
         cwd=build_dir, check=True,
     )

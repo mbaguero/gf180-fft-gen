@@ -39,9 +39,21 @@ module gf180fft_butterfly #(
     wire                   second_half = count[LOG2_DEPTH];
     wire                   turn        = (ROTATE != 0) && count[COUNT_WIDTH-1];
 
+    // The slowest paths start at the signals that choose between two samples or
+    // two results, because each of them drives a whole word. So `turn` has two
+    // copies, one of them inverted, to share the work. They are a clock late. That
+    // doesn't matter, because only the second half of a block uses them, and `turn`
+    // changes at the start of a block. So they need no reset either.
+    reg                    turn_copy;
+    reg                    straight;
+    always @(posedge clk) begin
+        turn_copy <= turn;
+        straight  <= ~turn;
+    end
+
     wire [WIDTH-1:0] a_re, a_im;
     wire [WIDTH-1:0] b_re = turn ? i_im : i_re;
-    wire [WIDTH-1:0] b_im = turn ? i_re : i_im;
+    wire [WIDTH-1:0] b_im = turn_copy ? i_re : i_im;
 
     // An odd sum lies halfway between two results. Adding one rounds it up, and
     // clearing the last bit then gives the even one of the two. So the rounding
@@ -72,8 +84,8 @@ module gf180fft_butterfly #(
     wire [WIDTH-1:0] minus_im = half_difference(a_im, b_im);
 
     // The imaginary part of -j*b is the real part of b with the opposite sign.
-    wire [WIDTH-1:0] sum_im  = turn ? minus_im : plus_im;
-    wire [WIDTH-1:0] diff_im = turn ? plus_im : minus_im;
+    wire [WIDTH-1:0] sum_im  = straight ? plus_im : minus_im;
+    wire [WIDTH-1:0] diff_im = straight ? minus_im : plus_im;
 
     gf180fft_delay #(
         .WIDTH  (2 * WIDTH),

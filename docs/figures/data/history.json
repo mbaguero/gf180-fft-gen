@@ -130,5 +130,17 @@
     "cells_um2": 626420,
     "setup_ns": 2.5697,
     "hold_ns": 0.13237
+  },
+  {
+    "change": "wider power straps",
+    "pull_request": 43,
+    "job": "https://github.com/mbaguero/gf180-fft-gen/actions/runs/51961548545/job/160655768124",
+    "commit": "94ffbc967e7066ffc9bcad350faaa376aa941e5d",
+    "finished": "2026-12-26T15:04:22Z",
+    "clean": true,
+    "block_um2": 934716,
+    "cells_um2": 635291,
+    "setup_ns": 2.47202,
+    "hold_ns": 0.12634
   }
 ]

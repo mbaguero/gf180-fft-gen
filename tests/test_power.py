@@ -110,16 +110,18 @@ def test_read_grid():
         power.read_grid(LAYOUT.format(height=630000, width=4000).replace("Metal4 4000", "Metal5 4000"))
 
 
-@pytest.mark.parametrize("height", [100, 299.9, 300.1, 781, 2662.71])
-def test_block_is_fed_as_far_apart_as_allowed(height):
-    points = power.feeds(power.Grid(height, {"VDD": [10, 160], "VSS": [15]}, {}, {}), "VDD")
+@pytest.mark.parametrize("first", range(0, 150, 10))
+@pytest.mark.parametrize("height", [160, 299.9, 300.1, 781, 2662.71])
+def test_block_is_fed_as_far_apart_as_allowed(height, first):
+    points = power.feeds(power.Grid(height, {"VDD": [10, 160], "VSS": [15]}, {}, {}), "VDD", first)
     assert {x for x, _ in points} == {10, 160}
     places = [y for x, y in points if x == 10]
+    assert first in places and places == sorted(places) and places[0] >= 0 and places[-1] <= height
     # From the lower edge to the first, half way from each to the next, and from the last to the upper edge
     reach = [places[0], *((b - a) / 2 for a, b in zip(places, places[1:])), height - places[-1]]
     assert max(reach) <= power.REACH
-    # One point fewer would not be enough
-    assert len(places) == 1 or height / (len(places) - 1) > 2 * power.REACH
+    # All gaps are as wide as allowed, except for one at each edge
+    assert set(reach[2:-2]) <= {power.REACH}
 
 
 def test_currents_are_compared_with_the_limits():

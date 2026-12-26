@@ -189,6 +189,9 @@ def macro_settings(instances, places):
 # SRAM macros from the process files. Their pins are on their lower edge, so they
 # are flipped to face the cells above.
 PDN_CFG: dir::pdn.tcl
+# A macro takes most of its current at a few places, so this halves the distance
+# between the power straps.
+PDN_VPITCH: 76.8 # um
 PDN_MACRO_CONNECTIONS: [".*u_sram VDD VSS VDD VSS"]
 # Magic's rules don't fit the inside of the macros, so it finds thousands of
 # errors there. scripts/check_layout.py leaves out those, and counts all others.

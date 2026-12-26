@@ -39,6 +39,7 @@ module gf180fft_mul #(
     localparam B1   = LOW - B0;
     localparam B2   = HIGH / 2;
     localparam B3   = HIGH - B2;
+    localparam WIDE = A_WIDTH + B_WIDTH > 40;
 
     reg [2:0]              valid_q;
     reg [A_WIDTH-1:0]      a_q;
@@ -56,7 +57,32 @@ module gf180fft_mul #(
     reg [A_WIDTH+HIGH-1:0] high_q;
 
     wire step = ~o_valid | o_ready;
+    wire load = step & i_valid;
     assign i_ready = step;
+
+    // Every bit of an operand takes part in four partial products. In a wide
+    // multiplier that is so much load that it makes these registers slow. A second
+    // copy then takes half of it. The copy is inverted, because synthesis would
+    // merge two equal ones.
+    wire [A_WIDTH-1:0] a_copy; // for the upper half of i_b
+    wire [B_WIDTH-1:0] b_copy; // for the upper half of i_a
+    generate
+        if (WIDE) begin : g_copies
+            reg [A_WIDTH-1:0] a_n;
+            reg [B_WIDTH-1:0] b_n;
+            always @(posedge clk) begin
+                if (load) begin
+                    a_n <= ~i_a;
+                    b_n <= ~i_b;
+                end
+            end
+            assign a_copy = ~a_n;
+            assign b_copy = ~b_n;
+        end else begin : g_no_copies
+            assign a_copy = a_q;
+            assign b_copy = b_q;
+        end
+    endgenerate
 
     // Only the valid flags are reset.
     always @(posedge clk) begin
@@ -73,19 +99,19 @@ module gf180fft_mul #(
     // stop otherwise. Only the top half of i_a and the top quarter of i_b carry a
     // sign. The other parts get a leading zero where they meet one of those.
     always @(posedge clk) begin
-        if (step & i_valid) begin
+        if (load) begin
             a_q <= i_a;
             b_q <= i_b;
         end
         if (step & valid_q[0]) begin
             part00_q <= a_q[A0-1:0] * b_q[B0-1:0];
             part01_q <= a_q[A0-1:0] * b_q[LOW-1:B0];
-            part02_q <= a_q[A0-1:0] * b_q[LOW+B2-1:LOW];
-            part03_q <= $signed({1'b0, a_q[A0-1:0]}) * $signed(b_q[B_WIDTH-1:LOW+B2]);
-            part10_q <= $signed(a_q[A_WIDTH-1:A0]) * $signed({1'b0, b_q[B0-1:0]});
-            part11_q <= $signed(a_q[A_WIDTH-1:A0]) * $signed({1'b0, b_q[LOW-1:B0]});
-            part12_q <= $signed(a_q[A_WIDTH-1:A0]) * $signed({1'b0, b_q[LOW+B2-1:LOW]});
-            part13_q <= $signed(a_q[A_WIDTH-1:A0]) * $signed(b_q[B_WIDTH-1:LOW+B2]);
+            part02_q <= a_copy[A0-1:0] * b_q[LOW+B2-1:LOW];
+            part03_q <= $signed({1'b0, a_copy[A0-1:0]}) * $signed(b_q[B_WIDTH-1:LOW+B2]);
+            part10_q <= $signed(a_q[A_WIDTH-1:A0]) * $signed({1'b0, b_copy[B0-1:0]});
+            part11_q <= $signed(a_q[A_WIDTH-1:A0]) * $signed({1'b0, b_copy[LOW-1:B0]});
+            part12_q <= $signed(a_copy[A_WIDTH-1:A0]) * $signed({1'b0, b_copy[LOW+B2-1:LOW]});
+            part13_q <= $signed(a_copy[A_WIDTH-1:A0]) * $signed(b_copy[B_WIDTH-1:LOW+B2]);
         end
         // The two outer partial products don't overlap, so they are one number.
         if (step & valid_q[1]) begin

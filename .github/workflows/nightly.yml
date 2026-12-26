@@ -1,8 +1,8 @@
 name: Nightly
 
-# Random configurations against the reference model, and layouts that take too
-# long for every pull request. One of those is random too. Each run prints the
-# seed that replays it.
+# Random configurations against the reference model, very long streams, and
+# layouts that take too long for every pull request. One of those is random too.
+# Each run prints the seed that replays it.
 on:
   schedule:
     - cron: "17 8 * * *"
@@ -39,6 +39,22 @@ jobs:
           COUNT: ${{ inputs.count || '42' }}
         run: python3 scripts/nightly.py --seed "$SEED" --count "$COUNT" --jobs "$(nproc)" --report "$GITHUB_STEP_SUMMARY"
 
+  soak:
+    name: Long streams
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install a simulator
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q verilator
+      - run: pip install -r requirements.txt
+      - name: Stream 64 million samples through every size
+        env:
+          SEED: ${{ inputs.seed || github.run_number }}
+        run: python3 scripts/soak.py --seed "$SEED" --report "$GITHUB_STEP_SUMMARY"
+
   layout:
     name: Layout
     uses: ./.github/workflows/layout.yml
@@ -56,7 +72,8 @@ jobs:
           {"name": "fft512", "options": "--points 512"},
           {"name": "fft1024", "options": "--points 1024"},
           {"name": "fft1024-natural", "options": "--points 1024 --natural-order"},
-          {"name": "fft1024-sram", "options": "--points 1024 --sram 512"}
+          {"name": "fft1024-sram", "options": "--points 1024 --sram 512"},
+          {"name": "fft1024-natural-sram", "options": "--points 1024 --natural-order --sram 480"}
         ]
 
   draw-layout:

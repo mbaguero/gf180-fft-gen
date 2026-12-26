@@ -43,13 +43,11 @@ module gf180fft_twiddle #(
     // quarter. The cosine is then the sine of these, and the other way round.
     wire                   back = rest[REST-1];
 
-    // The table's last answer. The flags say how to use it, and those that end in
-    // `_next` belong to the answer that the table is giving now.
+    // The table's last answer in the right order, and its signs. The flags that end
+    // in `_next` belong to the answer that the table is giving now.
     reg                    swap_next, minus_re_next, minus_im_next;
-    reg                    swap, minus_re, minus_im;
-    reg  [WIDTH-1:0]       cosine, sine;
-    wire [WIDTH-1:0]       size_re = swap ? sine : cosine;
-    wire [WIDTH-1:0]       size_im = swap ? cosine : sine;
+    reg                    minus_re, minus_im;
+    reg  [WIDTH-1:0]       size_re, size_im;
     assign o_re = minus_re ? -size_re : size_re;
     assign o_im = minus_im ? -size_im : size_im;
 
@@ -61,9 +59,8 @@ module gf180fft_twiddle #(
             swap_next     <= 1'b0;
             minus_re_next <= 1'b0;
             minus_im_next <= 1'b0;
-            cosine        <= {2'b01, {(WIDTH - 2){1'b0}}};
-            sine          <= {WIDTH{1'b0}};
-            swap          <= 1'b0;
+            size_re       <= {2'b01, {(WIDTH - 2){1'b0}}};
+            size_im       <= {WIDTH{1'b0}};
             minus_re      <= 1'b0;
             minus_im      <= 1'b0;
         end else if (i_next) begin
@@ -72,9 +69,8 @@ module gf180fft_twiddle #(
             swap_next     <= back ^ quarters[0];
             minus_re_next <= quarters != 2'd0;
             minus_im_next <= quarters != 2'd2;
-            cosine        <= i_cos;
-            sine          <= i_sin;
-            swap          <= swap_next;
+            size_re       <= swap_next ? i_sin : i_cos;
+            size_im       <= swap_next ? i_cos : i_sin;
             minus_re      <= minus_re_next;
             minus_im      <= minus_im_next;
         end

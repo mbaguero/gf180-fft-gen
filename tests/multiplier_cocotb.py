@@ -7,8 +7,8 @@ import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import FallingEdge, Timer
 
-A_WIDTH = 16
-B_WIDTH = 16
+A_WIDTH = int(os.environ.get("TEST_A_WIDTH", "16"))
+B_WIDTH = int(os.environ.get("TEST_B_WIDTH", "16"))
 LATENCY = 4
 CLOCK_NS = 25
 SEED = int(os.environ.get("TEST_SEED", "1"))

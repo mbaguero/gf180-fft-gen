@@ -13,7 +13,7 @@ import json
 import zipfile
 from pathlib import Path
 
-PACKED = ("gds", "lef", "vh", "nl", "pnl", "spef", "lib", "metrics.json", "power.json")
+PACKED = ("gds", "lef", "vh", "nl", "pnl", "spef", "sdf", "lib", "metrics.json", "power.json")
 # Only a block inside a chip needs an outline with pins, and scripts/power.py takes only an FFT.
 CHIP_LACKS = ("lef", "power.json")
 LICENSE = Path(__file__).parents[1] / "LICENSE"
@@ -52,9 +52,9 @@ Each `.zip` file holds one of these layouts.
 
 Every layout below is clean: timing at 40 MHz in all nine corners, design rules,
 antennas, and the match between layout and netlist. Each finished netlist also
-gives the reference model's results in simulation. Those of the FFTs do so with
-their real delays too, and their power wires carry no more current than the
-foundry allows.
+gives the reference model's results in simulation, with the real delays of its
+cells and wires. Those delays are in the `sdf` folders. The power wires of the
+FFTs carry no more current than the foundry allows.
 
 Two tools check the design rules. The rules of one, Magic, don't fit the inside of
 the foundry's own bond pads and SRAM macros. KLayout, with the foundry's rules,

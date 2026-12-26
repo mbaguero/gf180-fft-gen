@@ -18,6 +18,10 @@ from gf180fft.generate import generate
 from model.fft import Config
 from netlist import cell_models
 
+# For the wires, the cells, their temperature and their voltage. The slowest one takes the longest to simulate.
+CORNERS = [
+    f"{wires}_{cells}" for cells in ("ss_125C_4v50", "tt_025C_5v00", "ff_n40C_5v50") for wires in ("max", "nom", "min")
+]
 SDF = """\
 (DELAYFILE
  (SDFVERSION "3.0")
@@ -305,18 +309,16 @@ def test_sram_macro(tmp_path, pin):
 def test_testbench_runs_around_a_netlist(tmp_path):
     files = generate(Config(16), tmp_path / "fft16")
     verilog = "\n".join([CHECK, *(file.read_text() for file in files)])
-    assert "PASS" in simulate(verilog, tmp_path / "fft16", "fft16", 16, tmp_path / "build", 25)
+    assert "PASS" in simulate(verilog, tmp_path / "fft16", "fft16", tmp_path / "build", 25)
     fault = verilog.replace("assign o_first = ", "assign o_first = ~")
     assert fault != verilog
-    assert "FAIL" in simulate(fault, tmp_path / "fft16", "fft16", 16, tmp_path / "build", 25)
+    assert "FAIL" in simulate(fault, tmp_path / "fft16", "fft16", tmp_path / "build", 25)
 
 
 @pytest.mark.skipif("FFT_NETLIST" not in os.environ, reason="FFT_NETLIST is not set")
-@pytest.mark.parametrize("corner,pick,speed", [
-    ("max_ss_125C_4v50", max, 1), ("min_ff_n40C_5v50", min, 1), ("max_ss_125C_4v50", max, 1.5),
-])
-def test_finished_netlist_with_delays(tmp_path, corner, pick, speed):
-    """It works in the slowest and the fastest corner, and fails with a clock that is too fast.
+@pytest.mark.parametrize("corner,speed", [*((corner, 1) for corner in CORNERS), ("max_ss_125C_4v50", 1.5)])
+def test_finished_netlist_with_delays(tmp_path, corner, speed):
+    """It works in all nine corners, and fails with a clock that is too fast.
 
     The clock is high for 40% of its period, the least that the timing rule for the latches allows.
     """
@@ -325,7 +327,7 @@ def test_finished_netlist_with_delays(tmp_path, corner, pick, speed):
     name = summary["module"]
     delays = netlist.parents[1] / "sdf" / corner / f"{name}__{corner}.sdf"
     logic = "".join(file.read_text() for file in (cell_models(tmp_path), *folder.glob("stubs/*.v")))
-    verilog = add_delays(netlist.read_text(), delays.read_text(), logic, pick)
-    output = simulate(verilog, folder, name, summary["width"], tmp_path, 1000 / summary["clock_mhz"] / speed, 0.4)
+    verilog = add_delays(netlist.read_text(), delays.read_text(), logic, min if "ff" in corner else max)
+    output = simulate(verilog, folder, name, tmp_path, 1000 / summary["clock_mhz"] / speed, 0.4)
     passed = "PASS" in output and "violation" not in output
     assert passed == (speed == 1), output[-1000:]

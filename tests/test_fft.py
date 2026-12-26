@@ -34,7 +34,7 @@ SEEDED_BUGS = [
     ("input_forgets_waiting_sample", "fft64", "if (i_valid & i_ready) begin", "begin"),
     # This register clears at power-up, but not at a later reset.
     ("input_survives_reset", "fft64", "if (rst) in_valid <= 1'b0", "if (rst) in_valid <= in_valid === 1'b1"),
-    ("turn_by_plus_j", "gf180fft_butterfly", "turn ? minus_im : plus_im", "turn ? plus_im : minus_im"),
+    ("turn_by_plus_j", "gf180fft_butterfly", "straight ? plus_im : minus_im", "straight ? minus_im : plus_im"),
     ("no_turn", "gf180fft_butterfly", "(ROTATE != 0) && count[COUNT_WIDTH-1]", "1'b0"),
     ("sum_rounds_half_up", "gf180fft_butterfly", "half_sum = {x[WIDTH:2], x[1] & x[0]}", "half_sum = x[WIDTH:1]"),
     ("difference_rounds_half_up", "gf180fft_butterfly", ": {x[WIDTH:2], x[1] & x[0]}", ": x[WIDTH:1]"),

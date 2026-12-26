@@ -41,6 +41,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q iverilog verilator
           pip install -r requirements.txt librelane==3.1.0
+      - uses: ./.github/actions/icarus
       - name: Generate the FFT
         if: matrix.design.options
         run: python3 -m gf180fft $OPTIONS --output "$FOLDER"
@@ -70,7 +71,7 @@ jobs:
           netlist=$(ls "$FOLDER"/runs/ci/final/nl/*.nl.v)
           if [ -n "$OPTIONS" ]; then
             FFT_FOLDER=$FOLDER FFT_NETLIST=$netlist python3 -m pytest -n auto --durations 0 \
-              tests/test_netlist.py tests/test_delays.py -k finished
+              tests/test_netlist.py tests/test_delays.py tests/test_annotate.py -k finished
           else
             GL_NETLIST=$netlist python3 -m pytest tests/test_multiplier.py -k gate_level
           fi

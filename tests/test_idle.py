@@ -29,7 +29,7 @@ SEEDED_BUGS = [
     ("input", "fft32", "if (i_valid & i_ready) begin", "if (i_ready) begin"),
     ("spare", "gf180fft_slice", "if (take & ~step)", "if (i_ready)"),
     ("slice", "gf180fft_slice", "if (step & (full | take))", "if (step)"),
-    ("factors", "gf180fft_mul", "if (step & i_valid)", "if (step)"),
+    ("factors", "gf180fft_mul", "load = step & i_valid", "load = step"),
     ("parts", "gf180fft_mul", "if (step & valid_q[0])", "if (step)"),
     ("halves", "gf180fft_mul", "if (step & valid_q[1])", "if (step)"),
     ("product", "gf180fft_mul", "if (step & valid_q[2])", "if (step)"),

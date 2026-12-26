@@ -104,4 +104,6 @@ CHIP_NETLIST=build/chip/librelane/runs/local/final/nl/chip_top.nl.v PDK_ROOT=<fo
 
 The first takes the folder that `create.py` wrote, without a finished FFT. The second takes the netlist of a finished layout, and simulates it with the foundry's own models of the gates. With a finished FFT, also name `build/chip/fft64/final/nl/fft64.nl.v`, after a space and inside quotes.
 
+If `ICARUS_13` names the folder that holds `iverilog` and `vvp` of version 13 or later, the second also runs the netlist with the [real delays](../../docs/integration.md#with-real-delays) of its pads, cells and wires, in the slowest and the fastest corner. The inputs then change as early and as late as [the pins allow](#stream-samples-through-the-pins), and the board reads the outputs 5 ns before each clock edge. The chip with a finished FFT has only the check without delays, and its FFT has a simulation with delays of its own.
+
 The self-test was tried on a synthesized FFT with one stuck gate at a time. It caught 472 of 480 random faults. The other gates matter only for rare values, or not at all.

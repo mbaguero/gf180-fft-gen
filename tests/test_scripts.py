@@ -101,7 +101,7 @@ def test_only_errors_in_the_foundrys_blocks_are_left_out(tmp_path, passes, layou
 
 def test_every_design_in_the_workflows_has_a_recorded_area():
     """Otherwise its growth would go unnoticed."""
-    workflows = (ROOT / ".github" / "workflows" / f"{name}.yml" for name in ("checks", "nightly"))
+    workflows = (ROOT / ".github" / "workflows" / f"{name}.yml" for name in ("checks", "nightly", "monthly"))
     designs = {name for file in workflows for name in re.findall(r'"name": "([^"]+)"', file.read_text())}
     recorded = json.loads((ROOT / "baselines" / "area.json").read_text())
     assert designs == set(recorded)

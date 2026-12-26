@@ -412,8 +412,8 @@ def draw_twiddle():
     middle, rows = 4.13, (1.95, 1.28, 0.61)
     for place, fill, text in zip(rows, ("white", STAGES["R1"], "white"), (
         "find the angle:\n0, $2n$, $n$ or $3n$ steps",
-        f"look up its cosine and sine\nin a table of {size // 8 + 1} angles",
-        "swap them and change\ntheir signs, if needed",
+        "look up its cosine and sine,\nand swap them if needed",
+        "change their signs\nif needed",
     )):
         box(axes, middle, place, 1.66, 0.42, text, fill=fill, edge=INK if fill == "white" else fill, linespacing=1.15)
         arrow(axes, (middle, place - 0.21), (middle, place - 0.47))
@@ -630,6 +630,36 @@ def draw_checks():
     return axes.figure
 
 
+def draw_arrivals():
+    """When the inputs of the flip-flops change in a simulation with real delays."""
+    results = json.loads((DATA / "arrivals.json").read_text())
+    step, period = results["step_ns"], results["step_ns"] * len(results["slowest"]["changes"])
+    figure, panels = plt.subplots(2, 1, figsize=(WIDTH, 2.7), sharex=True)
+    figure.subplots_adjust(left=0.1, right=0.98, top=0.92, bottom=0.17, hspace=0.42)
+    shares = {name: np.array(results[name]["changes"]) for name in ("slowest", "fastest")}
+    shares = {name: 100 * counts / counts.sum() for name, counts in shares.items()}
+    for axes, letter, (name, share) in zip(panels, "ab", shares.items()):
+        first, last = results[name]["first_ns"], results[name]["last_ns"]
+        axes.stairs(share, np.arange(len(share) + 1) * step, fill=True, color=BLUE, linewidth=0)
+        axes.set(xlim=(-0.4, period + 0.4), ylim=(0, 17), yticks=(0, 5, 10), yticklabels=("0%", "5%", "10%"))
+        axes.set_xticks(range(0, round(period) + 1, 5))
+        axes.set_title(f"({letter}) In the {name} corner", loc="left", fontsize=9, fontweight="bold", pad=4)
+        axes.spines[["top", "right", "left"]].set_visible(False)
+        axes.tick_params(length=0)
+        axes.grid(axis="y", color=GRID, linewidth=0.6)
+        axes.set_axisbelow(True)
+        for edge in (0, period):
+            axes.axvline(edge, color=INK, linewidth=1.2)
+        ends = {"arrowstyle": "<->", "color": INK, "linewidth": 0.8, "shrinkA": 0, "shrinkB": 0}
+        axes.annotate("", (last, 6), (period, 6), arrowprops=ends)
+        axes.plot((last, last), (0, 7), color=INK, linewidth=0.8)
+        axes.text((last + period) / 2, 6.6, f"{period - last:.1f} ns to spare", ha="center", va="bottom")
+        axes.plot((first, first, first + 0.6), (0, 15, 15), color=INK, linewidth=0.8)
+        axes.text(first + 0.8, 15, f"first change after {first:.2f} ns", va="center_baseline")
+    panels[-1].set_xlabel("time since the last clock edge at the same flip-flop (ns)")
+    return figure
+
+
 def draw_progress():
     """How the layout of the 64-point FFT changed from one pull request to the next."""
     history = json.loads((DATA / "history.json").read_text())
@@ -788,6 +818,7 @@ FIGURES = {
     "handshake": draw_handshake,
     "accuracy": draw_accuracy,
     "checks": draw_checks,
+    "arrivals": draw_arrivals,
     "layout": draw_layout,
     "area": draw_area,
     "progress": draw_progress,

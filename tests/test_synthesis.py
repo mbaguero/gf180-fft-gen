@@ -1,0 +1,21 @@
+"""Check which synthesis script a design gets."""
+
+import pytest
+from gf180fft.generate import generate
+from model.fft import Config
+
+
+@pytest.mark.parametrize("config,clock_mhz,fast", [
+    (Config(16), 40, False),
+    (Config(16), 50, False),
+    (Config(16), 55, True),
+    (Config(16, width=24, twiddle_width=16), 40, False),
+    (Config(16, width=24, twiddle_width=24), 40, True),
+    (Config(16, width=24, twiddle_width=24), 30, False),
+])
+def test_script_suits_the_design(tmp_path, config, clock_mhz, fast):
+    generate(config, tmp_path / "fft", clock_mhz)
+    script = (tmp_path / "fft" / "synthesis.abc").read_text()
+    assert ("&synch2" in script) == fast
+    # Both leave the same share of the clock period to the wires.
+    assert f"upsize -D {0.64e6 / clock_mhz:.0f}\n" in script
