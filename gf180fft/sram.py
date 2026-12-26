@@ -19,7 +19,7 @@ MACRO_GAP = 20  # LibreLane keeps 10 um around each macro free of cells
 FLIP_FLOP = 63.66  # um2, the foundry's smallest
 LATCH = 43.9  # um2, the foundry's smallest
 CELL_DENSITY = 0.6  # share of the area that cells fill
-SHORTEST, LONGEST = 4, 515  # samples that gf180fft_sram_delay can hold
+SHORTEST, LONGEST = 5, 516  # samples that gf180fft_sram_delay can hold
 
 
 def check_options(sram, latches):
@@ -31,19 +31,19 @@ def check_options(sram, latches):
 
 def macros_needed(samples, bits):
     """Return (number of macros, words in each) for a delay line. It stores its samples in pairs."""
-    return math.ceil(2 * bits / 8), min(words for words in MACRO_HEIGHTS if words >= samples // 2 - 1)
+    return math.ceil(2 * bits / 8), min(words for words in MACRO_HEIGHTS if words >= (samples - 3) // 2)
 
 
 def sram_takes_less_area(samples, bits, otherwise):
     """Say whether a delay line for `samples` words of `bits` bits takes less area in SRAM than in latches or flip-flops.
 
-    The SRAM delay line needs flip-flops too: for four samples, or five if the
-    length is odd, for the address and for three bits of state. Logic, clock
+    The SRAM delay line needs flip-flops too: for five samples, or six if the
+    length is even, for the address and for three bits of state. Logic, clock
     buffers and wires are left out on both sides.
     """
     number, words = macros_needed(samples, bits)
-    macros = number * (MACRO_WIDTH + MACRO_GAP) * (MACRO_HEIGHTS[words] + MACRO_GAP)
-    flip_flops = (4 + samples % 2) * bits + math.log2(words) + 3
+    macros = number * (MACRO_WIDTH + MACRO_GAP) * (MACRO_HEIGHTS[words] + CHANNEL)
+    flip_flops = (6 - samples % 2) * bits + math.log2(words) + 3
     if otherwise == "latches":
         lanes, stages = lanes_and_stages(samples)
         cells = (lanes * stages * LATCH + 2 * FLIP_FLOP) * bits

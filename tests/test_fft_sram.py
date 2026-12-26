@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Each entry is (configuration, `sram` option, `latches` option).
 DESIGNS = [
-    (Config(32, width=12, twiddle_width=14, natural_order=True), 4, "auto"),
+    (Config(32, width=12, twiddle_width=14, natural_order=True), 5, "auto"),
     (Config(512), 256, "auto"),
     (Config(1024), "auto", "off"),
 ]
@@ -56,7 +56,7 @@ SEEDED_BUGS = [
 # stages' delay lines in SRAM, the same for natural order, macros by the number of
 # words they hold).
 CHOICES = [
-    (Config(16), 4, "auto", [8, 4], [], {64: 8 + 8}),
+    (Config(16), 5, "auto", [8], [], {64: 8}),
     (Config(64, width=9, natural_order=True), 15, "auto", [32, 16], [31], {64: 5 + 5 + 5}),
     (Config(512, natural_order=True), "auto", "auto", [], [], {}),
     (Config(512, natural_order=True), "auto", "off", [], [], {}),
@@ -74,7 +74,7 @@ CHOICES = [
 # delay lines of 16 and 15 samples in SRAM.
 WRONG_CHOICES = [
     ("stage", "fft32", "gf180fft_butterfly #(.WIDTH(16), .LOG2_DEPTH(3)", "gf180fft_sram_butterfly #(.WIDTH(16), .LOG2_DEPTH(3)"),
-    ("reorder", "gf180fft_sram_reorder", "swap < SRAM_SWAPS", "swap >= SRAM_SWAPS"),
+    ("reorder", "gf180fft_sram_reorder", "swap < SRAM_SWAPS", "swap == SRAM_SWAPS"),
 ]
 
 
@@ -94,7 +94,7 @@ def test_longest_natural_order_delay_matches_model(tmp_path):
 
 def test_stand_ins_work_in_simulation(tmp_path):
     config = Config(16)
-    files = generate(config, tmp_path / "design", sram=4)
+    files = generate(config, tmp_path / "design", sram=8)
     assert run(files + stand_ins(files), config, tmp_path / "build") == (TEST_COUNT, 0)
 
 
@@ -226,4 +226,10 @@ def test_command_line(tmp_path):
 
     assert generate_with("8").returncode == 0
     assert reported_storage(tmp_path / "8")[0] == ["sram", 4, 2, 1]
-    assert generate_with("always").stderr == "gf180fft: sram must be auto, off or a number of samples from 4\n"
+    assert generate_with("always").stderr == "gf180fft: sram must be auto, off or a number of samples from 5\n"
+
+
+@pytest.mark.parametrize("options,width", [({}, "1.6"), ({"clock_mhz": 41}, "3.2"), ({"sram": 8}, "3.2")], ids=str)
+def test_power_straps_are_wide_enough(tmp_path, options, width):
+    generate(Config(16), tmp_path, **options)
+    assert f"\nPDN_VWIDTH: {width} " in (tmp_path / "config.yaml").read_text()

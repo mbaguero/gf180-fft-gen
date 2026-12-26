@@ -24,31 +24,32 @@ REORDER_DEPTHS = sorted({
 })
 PROVEN = [(depth, 2 * width) for depth in (*STAGE_DEPTHS, *REORDER_DEPTHS) for width in range(8, 25)]
 
-# The bugs below are seeded in lines of 4 or 5. The slowest takes 8 clocks to show.
+# The bugs below are seeded in lines of 5 or 6. The slowest takes 9 clocks to show.
 MAX_STEPS = 10
 
 # Each entry is (name, property that must fail, depth, text in the delay line, replacement).
 SEEDED_BUGS = [
-    ("one_late", "word_ok", 4, "PAIRS        = DEPTH / 2 - 1", "PAIRS        = DEPTH / 2"),
-    ("one_early", "word_ok", 5, "assign in = held", "assign in = i_data"),
-    ("trusts_output_during_gap", "word_ok", 4, "if (fresh) begin", "if (fresh & en) begin"),
-    ("trusts_output_after_gap", "word_ok", 4, "fresh ? read_first : kept_first", "read_first"),
-    ("stores_output_too_late", "word_ok", 4, "fresh ? read_first : kept_first", "kept_first"),
-    ("stores_output_too_long", "word_ok", 4, "if (fresh) begin", "if (1'b1) begin"),
-    ("changes_during_gap", "word_ok", 4, "if (en) o_data", "o_data"),
-    ("swaps_pair", "word_ok", 4, ".i_data({first, in})", ".i_data({in, first})"),
-    ("first_word_ignores_gap", "word_ok", 4, "if (en) first", "first"),
-    ("input_register_ignores_gap", "word_ok", 5, "if (en) held", "held"),
+    ("one_late", "word_ok", 5, "PAIRS        = (DEPTH - 3) / 2", "PAIRS        = (DEPTH - 1) / 2"),
+    ("one_early", "word_ok", 6, "assign o_data = held", "assign o_data = out"),
+    ("trusts_output_during_gap", "word_ok", 5, "if (fresh) begin", "if (fresh & en) begin"),
+    ("trusts_output_after_gap", "word_ok", 5, "fresh ? read_first : kept_first", "read_first"),
+    ("stores_output_too_late", "word_ok", 5, "fresh ? read_first : kept_first", "kept_first"),
+    ("stores_output_too_long", "word_ok", 5, "if (fresh) begin", "if (1'b1) begin"),
+    ("changes_during_gap", "word_ok", 5, "if (en) out", "out"),
+    ("swaps_pair", "word_ok", 5, ".i_data({first, in})", ".i_data({in, first})"),
+    ("first_word_ignores_gap", "word_ok", 5, "if (en) first", "first"),
+    ("input_register_ignores_gap", "word_ok", 5, "if (en) in", "in"),
+    ("output_register_ignores_gap", "word_ok", 6, "if (en) held", "held"),
     # Random data would almost never show this one.
-    ("spoils_one_value", "word_ok", 4, "{first, in}", "{first ^ (first == 32'h600dcafe), in}"),
-    ("reset_keeps_full", "memory_ok", 4, "            full   <= 1'b0;\n", ""),
-    ("reads_too_early", "memory_ok", 4, "& ~second & full;", "& ~second;"),
-    ("reads_and_writes_at_once", "memory_ok", 4, "en & ~second & full;", "en & full;"),
-    ("reads_during_gap", "memory_ok", 4, "read  = ~rst & en &", "read  = ~rst &"),
-    ("writes_during_reset", "memory_ok", 4, "write = ~rst & en", "write = en"),
+    ("spoils_one_value", "word_ok", 5, "{first, in}", "{first ^ (first == 32'h600dcafe), in}"),
+    ("reset_keeps_full", "memory_ok", 5, "            full   <= 1'b0;\n", ""),
+    ("reads_too_early", "memory_ok", 5, "& ~second & full;", "& ~second;"),
+    ("reads_and_writes_at_once", "memory_ok", 5, "en & ~second & full;", "en & full;"),
+    ("reads_during_gap", "memory_ok", 5, "read  = ~rst & en &", "read  = ~rst &"),
+    ("writes_during_reset", "memory_ok", 5, "write = ~rst & en", "write = en"),
 ]
 
-# Each entry is what the solver must make happen, clock by clock, in a line of 4.
+# Each entry is what the solver must make happen, clock by clock, in a line of 5.
 # Only a clock right after a read has `fresh` high.
 RESET = {"rst": 1}
 TAKE = {"rst": 0, "en": 1}
@@ -58,26 +59,26 @@ STALE = {"u_delay.fresh": 0}
 SITUATIONS = {
     "back_to_back": [
         RESET, {**TAKE, "i_data": 11, "mark": 1}, {**TAKE, "i_data": 22}, {**TAKE, "i_data": 33},
-        {**TAKE, "i_data": 44, **FRESH}, {**TAKE, "o_data": 11, "due": 1}, {**TAKE, "o_data": 22, **FRESH},
-        {**TAKE, "o_data": 33}, {**TAKE, "o_data": 44, **FRESH},
+        {**TAKE, "i_data": 44, **FRESH}, {**TAKE, "due": 0}, {**TAKE, "o_data": 11, "due": 1, "half": 1, **FRESH},
+        {**TAKE, "o_data": 22}, {**TAKE, "o_data": 33, **FRESH}, {**TAKE, "o_data": 44},
     ],
     "gap_after_every_word": [
         RESET, {**TAKE, "i_data": 11, "mark": 1}, {**GAP, "i_data": 99}, {**TAKE, "i_data": 22}, GAP, TAKE,
-        {**GAP, **FRESH}, {**GAP, **STALE}, TAKE, {**GAP, "o_data": 11, "due": 1}, {**TAKE, "o_data": 11, "due": 1},
-        {**GAP, "o_data": 22, **FRESH}, {**GAP, "o_data": 22, **STALE},
+        {**GAP, **FRESH}, {**GAP, **STALE}, TAKE, GAP, TAKE, {**GAP, "o_data": 11, "due": 1, **FRESH},
+        {**GAP, "o_data": 11, "due": 1, **STALE}, {**TAKE, "o_data": 11, "due": 1}, {**GAP, "o_data": 22},
     ],
-    "second_of_a_pair": [
-        RESET, TAKE, {**TAKE, "i_data": 22, "mark": 1}, TAKE, {**TAKE, **FRESH}, {**TAKE, "due": 0},
-        {**GAP, "o_data": 22, "due": 1, "half": 1, **FRESH}, {**GAP, "o_data": 22, "due": 1, **STALE},
+    "first_of_a_pair": [
+        RESET, TAKE, {**TAKE, "i_data": 22, "mark": 1}, TAKE, {**TAKE, **FRESH}, TAKE, {**TAKE, "due": 0, **FRESH},
+        {**GAP, "o_data": 22, "due": 1, "half": 0, **STALE}, {**GAP, "o_data": 22, "due": 1},
     ],
     "reset_right_after_a_read": [
-        RESET, TAKE, TAKE, TAKE, {**RESET, **FRESH}, {**TAKE, **STALE, "i_data": 11, "mark": 1}, TAKE, TAKE, TAKE,
+        RESET, TAKE, TAKE, TAKE, {**RESET, **FRESH}, {**TAKE, **STALE, "i_data": 11, "mark": 1}, TAKE, TAKE, TAKE, TAKE,
         {"o_data": 11, "due": 1},
     ],
 }
 
 
-def solve(folder, options, source=None, depth=4, width=32, prepare=""):
+def solve(folder, options, source=None, depth=5, width=32, prepare=""):
     return run_solver(folder, SRAM_DELAY, {"WIDTH": width, "DEPTH": depth}, options, source=source, prepare=prepare)
 
 

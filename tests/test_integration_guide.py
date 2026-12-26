@@ -147,7 +147,7 @@ def test_folder(tmp_path):
     designs = [
         (Config(64), "off"),
         (Config(64, width=9, twiddle_width=12, natural_order=True), "off"),
-        (Config(32, natural_order=True), 4),
+        (Config(32, natural_order=True), 5),
         (Config(256, inverse=True), 64),
     ]
     folders, shared = [], {}
