@@ -470,30 +470,42 @@ def draw_layout():
 
 
 def draw_area():
-    """How much area each function takes in each of the finished layouts."""
+    """How the area of each finished layout's cells is divided between their functions, and how large it is."""
     designs = tables.fft_layouts()
-    bars, below = 0.38 * len(designs), 0.66
-    axes = plt.figure(figsize=(WIDTH, bars + below)).add_axes((0.19, below / (bars + below), 0.8, 0.99 * bars / (bars + below)))
+    above, bars, below = 0.27, 0.36 * len(designs), 0.52
+    height = above + bars + below
+    figure = plt.figure(figsize=(WIDTH, height))
+    shares, sizes = (
+        figure.add_axes((left, below / height, width, bars / height), ylim=(len(designs) - 0.5, -0.5))
+        for left, width in ((0.19, 0.51), (0.76, 0.16))
+    )
     for place, design in enumerate(designs.values()):
         results, _, kind = read_layout(design["design"])
-        cell = results["site_um"][0] * results["site_um"][1] / 1e6
-        left = 0
+        areas = {function: np.count_nonzero(kind == KINDS.index(function)) for function in FUNCTIONS}
+        total, left = sum(areas.values()), 0
         for function, (_, color) in FUNCTIONS.items():
-            area = np.count_nonzero(kind == KINDS.index(function)) * cell
-            axes.barh(place, area, left=left, height=0.6, color=color, edgecolor="white", linewidth=1)
-            left += area
-        axes.annotate(f"{left:.2f}", (left, place), (4, 0), textcoords="offset points", va="center",
-                      bbox={"pad": 0.5, "facecolor": "white", "edgecolor": "none"})
+            share = 100 * areas[function] / total
+            shares.barh(place, share, left=left, height=0.62, color=color, edgecolor="white", linewidth=1)
+            left += share
+        size = total * results["site_um"][0] * results["site_um"][1] / 1e6
+        sizes.barh(place, size, height=0.62, color="#a8a8a8")
+        sizes.annotate(f"{size:.2f}", (size, place), (3, 0), textcoords="offset points", va="center")
     names = [f"{points} points{variant}".replace(", ", ",\n") for points, variant in designs]
-    axes.set_yticks(range(len(designs)), names, linespacing=1)
-    axes.invert_yaxis()
-    axes.set(xlabel="area of the cells (mm²)", xlim=(0, 1.1 * left))
-    axes.grid(axis="x", color=GRID, linewidth=0.5)
-    axes.set_axisbelow(True)
-    axes.spines[["top", "right", "bottom"]].set_visible(False)
-    axes.tick_params(length=0)
-    add_legend(axes.figure, FUNCTIONS.values())
-    return axes.figure
+    shares.set_yticks(range(len(designs)), names, linespacing=1)
+    shares.set(xlim=(0, 100))
+    shares.set_xticks(range(0, 101, 25), [f"{share}%" for share in range(0, 101, 25)])
+    shares.grid(axis="x", color=GRID, linewidth=0.5)
+    shares.set_axisbelow(True)
+    shares.set_title("share of the cells’ area", fontsize=9, pad=5)
+    sizes.margins(x=0)
+    sizes.set(xticks=[], yticks=[])
+    sizes.set_title("area (mm²)", fontsize=9, pad=5)
+    sizes.axvline(0, color=MUTED, linewidth=0.8)
+    for axes in (shares, sizes):
+        axes.spines[:].set_visible(False)
+        axes.tick_params(length=0)
+    add_legend(figure, FUNCTIONS.values())
+    return figure
 
 
 def draw_checks():
