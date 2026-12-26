@@ -183,7 +183,9 @@ python3 -m librelane --dockerized --pdk gf180mcuD --run-tag local build/fft64/co
 python3 scripts/check_layout.py build/fft64/runs/local/final/metrics.json
 ```
 
-The last command says whether the layout is clean: timing in every corner, design rules, and the match between layout and netlist. No layout with SRAM has been run, so take its settings as a starting point.
+The last command says whether the layout is clean: timing in every corner, design rules, and the match between layout and netlist.
+
+With SRAM, add `--magic build/fft1024/runs/local/*-magic-drc/reports/drc.magic.rpt`. Magic is one of the two tools that check the design rules. Its rules don't fit the inside of the foundry's macros, so it finds thousands of errors there, and this leaves out only those. The other tool, KLayout, uses the foundry's own rules and accepts the macros.
 
 ### What comes out
 
