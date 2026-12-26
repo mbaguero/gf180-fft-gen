@@ -10,13 +10,16 @@ Icarus can't use these files as they come from LibreLane and the foundry:
 - For each delay, it searches all cells of a module. A finished layout has them all
   in one, more than half of them only fill the space between the others, and most
   wires have a delay of 0.000 ns. So this takes long.
+- If a wire goes to several bits of a cell's bus, or comes from a bit and goes to
+  several cells, it adds up the delays of its branches or finds no place for them.
 - It doesn't know all the kinds of timing path in the foundry's models.
 
 So this writes copies to FOLDER:
 
 - netlist.v has the same cells and wires, without the cells that have no function.
   Names consist of letters, digits and underscores only. The cells stand in groups,
-  each in a module of its own, but the wires stay in the main module.
+  each in a module of its own, but the wires stay in the main module. Between a
+  wire and a bit of a bus, there is a cell `bus_bit` that only passes the bit on.
 - delays.sdf has one line for each path through a cell, with the smallest and the
   largest delay among its lines, and one for each wire with a delay.
 - cells.v has the foundry's models with the paths that the SDF file has delays for.
@@ -38,6 +41,7 @@ PLACE = re.compile(r"((?:\\.|[^\\.])+)((?:\.[\w\[\]]+)?)")
 FILLER = re.compile(r"^ *(?:\w+__antenna \\?(\S+) +\([^;]*\)|\w+ \\?(\S+) +\(\));\n", re.M)
 CELL = re.compile(r"^ *(?!module )(\w+) (\w+) +\(([^;]*)\);\n", re.M)
 WIRE = re.compile(r"(?<![\w'.])[A-Za-z_]\w*")  # in the connections of a cell, such as .A(clk), .B(1'b0)
+BUS_BIT = "\nmodule bus_bit(input A, output Z);\n  assign Z = A;\nendmodule\n"
 LINE = re.compile(
     r'\(CELLTYPE "(?P<kind>\w+)"\)'
     r"|\(INSTANCE (?P<cell>\S+)\)"
@@ -88,6 +92,52 @@ def read_sdf(text, names, fillers):
             for values, key in zip(paths.setdefault(pins, ([], [])), ("rise", "fall")):
                 values += map(float, filter(None, line[key].split(":")))
     return wires, cells
+
+
+def bus_bits(bus):
+    """Return the parts of a bus such as `a, b[7:6], 2'b00`, one for each bit. The rest of a constant is empty."""
+    bits = []
+    for part in map(str.strip, bus.split(",")):
+        if piece := re.fullmatch(r"(\w+)\[(\d+):(\d+)\]", part):
+            bits += [f"{piece[1]}[{index}]" for index in range(int(piece[2]), int(piece[3]) - 1, -1)]
+        else:
+            constant = re.match(r"(\d+)'", part)
+            bits += [part, *[""] * (int(constant[1]) - 1 if constant else 0)]
+    return bits
+
+
+def split_buses(netlist, wires):
+    """Give each bit of a cell's bus its own port. Return the new netlist and wires.
+
+    Only SRAM macros have buses. A cell without a delay stands between each bit and its wire.
+    """
+    starts = {start for start, _, _ in wires}
+    bits = {place for start, end, _ in wires for place in (start, end) if "." in place and place.endswith("]")}
+    prefix = "bus_bit"
+    while prefix in netlist:
+        prefix += "_"
+    places, added = {}, []
+
+    def split(cell):
+        def split_bus(port):
+            nets = bus_bits(port[2])
+            for index, net in enumerate(reversed(nets)):
+                place = f"{cell[2]}.{port[1]}[{index}]"
+                if place in bits:
+                    name = f"{prefix}{len(added)}"
+                    nets[-1 - index] = f"{name}_net"
+                    ends = (f"{name}_net", net) if place in starts else (net, f"{name}_net")
+                    added.append(f" wire {name}_net;\n bus_bit {name} (.A({ends[0]}), .Z({ends[1]}));\n")
+                    places[place] = f"{name}.Z" if place in starts else f"{name}.A"
+            return f".{port[1]}({{{', '.join(filter(None, nets))}}})"
+
+        return re.sub(r"\.(\w+) *\(\{([^{}]*)\}\)", split_bus, cell[0])
+
+    body, end, rest = CELL.sub(split, netlist).partition("endmodule")
+    if bits - places.keys():
+        raise ValueError(f"no single wires at {', '.join(sorted(bits - places.keys()))}")
+    wires = [(places.get(start, start), places.get(stop, stop), delays) for start, stop, delays in wires]
+    return "".join([body, *added, end, rest]), wires
 
 
 def group_cells(netlist, design):
@@ -179,10 +229,11 @@ def main(netlist, sdf, models, output):
     wires, cells = read_sdf(sdf, names, fillers)
     design = re.search(r'\(DESIGN "(\w+)"\)', sdf)[1]
     netlist = re.sub(r"\\(\S+)", lambda name: names[name[1]], FILLER.sub("", netlist))
+    netlist, wires = split_buses(netlist, wires)
     netlist, groups = group_cells(netlist, design)
     files = {
         "netlist.v": netlist,
-        "cells.v": write_models([file.read_text() for file in models], cells),
+        "cells.v": write_models([file.read_text() for file in models], cells) + BUS_BIT,
         "delays.sdf": write_sdf(design, wires, cells, groups),
     }
     output.mkdir(parents=True, exist_ok=True)

@@ -65,11 +65,12 @@ input A;
 endmodule
 """
 NETLIST = f"""\
-module tiny (clk, d, q, o);
+module tiny (clk, d, q, o, p);
  input clk;
  input [3:0] d;
  output q;
  output [7:0] o;
+ output p;
  wire \\u_a.next[0] ;
  wire two;
  {CELLS}__xor2_1 \\u_a.u_b[3]  (.A1(d[0]),
@@ -84,12 +85,15 @@ module tiny (clk, d, q, o);
     .CEN(d[2]),
     .GWEN(d[3]),
     .WEN(8'h00),
-    .A({{2'b00, \\u_a.next[0] , 3'b000}}),
+    .A({{\\u_a.next[0] , 1'b0, \\u_a.next[0] , 3'b000}}),
     .D(8'ha5),
     .Q({{o[7:3], two, o[1:0]}}));
  {CELLS}__xor2_1 last (.A1(two),
     .A2(1'b0),
     .Z(o[2]));
+ {CELLS}__xor2_1 other (.A1(two),
+    .A2(1'b0),
+    .Z(p));
 endmodule
 """
 SDF = f"""\
@@ -110,7 +114,9 @@ SDF = f"""\
     (INTERCONNECT clk u_a_u_b_3_.CLK (0.300:0.300:0.300) (0.400:0.400:0.400))
     (INTERCONNECT clk u_mem\\.u_sram.CLK (0.500:0.500:0.500) (0.600:0.600:0.600))
     (INTERCONNECT u_a\\.u_b\\[3\\].Z u_mem\\.u_sram.A[3] (0.050:0.050:0.050) (0.060:0.060:0.060))
+    (INTERCONNECT u_a\\.u_b\\[3\\].Z u_mem\\.u_sram.A[5] (0.150:0.150:0.150) (0.160:0.160:0.160))
     (INTERCONNECT u_mem\\.u_sram.Q[2] last.A1 (0.070:0.070:0.070) (0.080:0.080:0.080))
+    (INTERCONNECT u_mem\\.u_sram.Q[2] other.A1 (0.170:0.170:0.170) (0.180:0.180:0.180))
    )
   )
  )
@@ -130,6 +136,15 @@ SDF = f"""\
  (CELL
   (CELLTYPE "{CELLS}__xor2_1")
   (INSTANCE last)
+  (DELAY
+   (ABSOLUTE
+    (IOPATH A1 Z (0.700:0.700:0.700) (0.800:0.800:0.800))
+   )
+  )
+ )
+ (CELL
+  (CELLTYPE "{CELLS}__xor2_1")
+  (INSTANCE other)
   (DELAY
    (ABSOLUTE
     (IOPATH A1 Z (0.700:0.700:0.700) (0.800:0.800:0.800))
@@ -170,7 +185,8 @@ def test_read_sdf():
     wires, cells = read_sdf(SDF, plain_names(NETLIST), {"ANTENNA_u_a_u_b_3__A1"})
     assert [(start, end) for start, end, _ in wires] == [
         ("d[0]", "u_a_u_b_3__.A1"), ("u_a_u_b_3__.Z", "u_a_u_b_3_.D"), ("clk", "u_a_u_b_3_.CLK"),
-        ("clk", "u_mem_u_sram.CLK"), ("u_a_u_b_3__.Z", "u_mem_u_sram.A[3]"), ("u_mem_u_sram.Q[2]", "last.A1"),
+        ("clk", "u_mem_u_sram.CLK"), ("u_a_u_b_3__.Z", "u_mem_u_sram.A[3]"),
+        ("u_a_u_b_3__.Z", "u_mem_u_sram.A[5]"), ("u_mem_u_sram.Q[2]", "last.A1"), ("u_mem_u_sram.Q[2]", "other.A1"),
     ]
     kind, paths = cells["u_a_u_b_3__"]
     assert kind == f"{CELLS}__xor2_1"
@@ -189,7 +205,8 @@ def test_every_cell_needs_a_model():
         write_models([MODELS], cells)
 
 
-# Prints each change of an output with its time. The macro stores a5 and gives it back.
+# Prints each change of an output, and of two bits of the macro's address, with its
+# time. The macro stores a5 and gives it back.
 BENCH = """
 `timescale 1ns / 1ps
 module bench;
@@ -197,10 +214,12 @@ module bench;
     reg [3:0] d = 4'b1101;
     wire q;
     wire [7:0] o;
-    tiny u_tiny (clk, d, q, o);
+    wire p;
+    wire [1:0] address = {`MACRO.A[5], `MACRO.A[3]};
+    tiny u_tiny (clk, d, q, o, p);
     initial $sdf_annotate("delays.sdf", u_tiny);
     initial begin
-        #50 $monitor("%0.3f %b %b %h", $realtime, u_tiny.u_a_next_0_, q, o);
+        #50 $monitor("%0.3f %b %b %h %b %b", $realtime, u_tiny.u_a_next_0_, q, o, p, address);
         #50 d[0] = 1'b0;
         #100 d[0] = 1'b1;
         #100 clk = 1'b1;
@@ -236,17 +255,26 @@ def test_delays_are_exact(tmp_path, pick, xor_falls, xor_rises):
     (tmp_path / "models.v").write_text(MODELS)
     main(tmp_path / "tiny.nl.v", tmp_path / "tiny.sdf", [tmp_path / "models.v", VENDOR / f"{SRAM}.v"], tmp_path)
     (tmp_path / "bench.v").write_text(BENCH)
-    output = run(tmp_path, tmp_path, "bench.v", f"-T{pick}")
+    [macro] = re.findall(r"INSTANCE (\S+u_mem_u_sram)\)", (tmp_path / "delays.sdf").read_text())
+    output = run(tmp_path, tmp_path, "bench.v", f"-T{pick}", f"-DMACRO=u_tiny.{macro}")
     assert "SDF" not in output
+    falls, rises = 100 + 0.2 + xor_falls, 200 + 0.1 + xor_rises  # with the wire's delays
     assert re.findall(r"^([\d.]+) (.*)$", output, re.M) == [
-        ("50.000", "1 x 00"),
-        (f"{100 + 0.2 + xor_falls:.3f}", "0 x 00"),  # with the wire's delay for data that falls
-        (f"{200 + 0.1 + xor_rises:.3f}", "1 x 00"),
-        ("303.300", "1 1 00"),
-        ("400.900", "0 1 00"),  # after a delay with a condition
-        ("504.300", "0 0 00"),
-        ("605.500", "0 0 a1"),
-        ("606.270", "0 0 a5"),  # one bit also goes through a wire and a cell
+        ("50.000", "1 x 00 0 11"),
+        (f"{falls:.3f}", "0 x 00 0 11"),
+        (f"{falls + 0.06:.3f}", "0 x 00 0 10"),  # one wire goes to two bits of a bus
+        (f"{falls + 0.16:.3f}", "0 x 00 0 00"),
+        (f"{rises:.3f}", "1 x 00 0 00"),
+        (f"{rises + 0.05:.3f}", "1 x 00 0 01"),
+        (f"{rises + 0.15:.3f}", "1 x 00 0 11"),
+        ("303.300", "1 1 00 0 11"),
+        ("400.900", "0 1 00 0 11"),  # after a delay with a condition
+        ("400.960", "0 1 00 0 10"),
+        ("401.060", "0 1 00 0 00"),
+        ("504.300", "0 0 00 0 00"),
+        ("605.500", "0 0 a1 0 00"),
+        ("606.270", "0 0 a5 0 00"),  # one bit of the output goes to two cells
+        ("606.370", "0 0 a5 1 00"),
     ]
 
 
