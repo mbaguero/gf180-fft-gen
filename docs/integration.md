@@ -153,7 +153,7 @@ If you lay out the FFT together with your logic, these values apply to the pins 
 | `fft64.sdc` | The timing constraints. `config.yaml` points to it |
 | `synthesis.abc` | How to turn the logic into gates. `config.yaml` points to it |
 | `clock_gate.v` | The foundry's cell for the clock gates of the [latches](#latches). `config.yaml` points to it |
-| `pdn.tcl` | Only with [SRAM](../README.md#sram): the power straps over the macros. `config.yaml` points to it |
+| `pdn.tcl` | Only with [SRAM](../README.md#sram): the power grid, joined to the macros. `config.yaml` points to it |
 | `stubs/` | Only with SRAM: stand-ins for the macros, for lint, simulation and synthesis. A layout doesn't use them |
 
 The area is an estimate of the finished block, in `estimated_area_mm2`. It holds for the default clock and the settings in `config.yaml`, and was within 10% of every layout so far.
@@ -183,7 +183,9 @@ python3 -m librelane --dockerized --pdk gf180mcuD --run-tag local build/fft64/co
 python3 scripts/check_layout.py build/fft64/runs/local/final/metrics.json
 ```
 
-The last command says whether the layout is clean: timing in every corner, design rules, and the match between layout and netlist. No layout with SRAM has been run, so take its settings as a starting point.
+The last command says whether the layout is clean: timing in every corner, design rules, and the match between layout and netlist.
+
+With SRAM, add `--magic build/fft1024/runs/local/*-magic-drc/reports/drc.magic.rpt`. Magic is one of the two tools that check the design rules. Its rules don't fit the inside of the foundry's macros, so it finds thousands of errors there, and this leaves out only those. The other tool, KLayout, uses the foundry's own rules and accepts the macros.
 
 ### What comes out
 
@@ -220,7 +222,7 @@ The [example chip](../examples/chip/README.md) does this. Its core is one layout
 
 The [example chip](../examples/chip/README.md#with-a-finished-fft) can take the FFT this way too. Its layout is clean, and it passes wafer.space's precheck. For the general case, see LibreLane's guides to [macros](https://github.com/librelane/librelane/blob/3.1.0/docs/source/usage/using_macros.md) and [power grids](https://github.com/librelane/librelane/blob/3.1.0/docs/source/usage/pdn.md).
 
-1. **Add the block to the chip's settings**, with its files, its place and its power. The block leaves Metal5 free, so the chip's own straps and wires can cross it there. Only an FFT with SRAM uses that layer itself.
+1. **Add the block to the chip's settings**, with its files, its place and its power. The block leaves Metal5 free, so the chip's own straps and wires can cross it there.
 
    ```yaml
    MACROS:

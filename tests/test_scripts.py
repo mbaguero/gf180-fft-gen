@@ -59,20 +59,34 @@ def test_design_without_a_recorded_area_can_be_tried(tmp_path, monkeypatch):
 
 
 PAD = "Metal5 maximum width without slots < 6000 (MSLOTMT.1)"
-OTHER = "Metal5 width < 88 (MT.1)"
+DEVICE = "Diffusion spacing < 56 (DF.3a)"
+METAL = "Metal4 spacing < 56 (M4.2a)"
+CHIP = "- u_pad gf180mcu_fd_io__in_c + FIXED ( 0 442000 ) W ;"
+# It covers 100 to 531.86 um in one direction, and 200 to 540.88 um in the other.
+SRAM = "- u_delay.g_macro\\[0\\].u_sram gf180mcu_fd_ip_sram__sram256x8m8wm1 + FIXED ( 200000 400000 ) FS ;"
 
 
-@pytest.mark.parametrize("passes,errors", [
-    (True, []),
-    (True, [(PAD, "10 10 90 90"), (PAD, "910 500 990 580")]),
-    (False, [(PAD, "10 10 90 90"), (OTHER, "10 10 90 90")]),  # another rule
-    (False, [(PAD, "10 10 90 90"), (PAD, "500 500 580 580")]),  # inside the core
-    (False, [(PAD, "60 500 101 580")]),  # reaches into the core
+@pytest.mark.parametrize("passes,layout,errors", [
+    (True, CHIP, []),
+    (True, CHIP, [(PAD, "10 10 90 90"), (PAD, "910 500 990 580")]),
+    (False, CHIP, [(PAD, "10 10 90 90"), (METAL, "10 10 90 90")]),  # another rule
+    (False, CHIP, [(PAD, "10 10 90 90"), (PAD, "500 500 580 580")]),  # inside the core
+    (False, CHIP, [(PAD, "60 500 101 580")]),  # reaches into the core
+    (False, SRAM, [(PAD, "10 10 90 90")]),  # no pads in this layout
+    (True, SRAM, [(DEVICE, "100 200 101 201"), (DEVICE, "531 539 531.86 540.88")]),
+    (False, SRAM, [(DEVICE, "100 200 101 201"), (METAL, "100 200 101 201")]),  # another rule
+    (False, SRAM, [(DEVICE, "100 200 101 201"), (DEVICE, "600 200 601 201")]),  # outside the macro
+    (False, SRAM, [(DEVICE, "531 300 531.87 301")]),  # reaches out of the macro
+    (False, SRAM.replace("sram256", "sram128"), [(DEVICE, "300 500 301 501")]),  # above a smaller macro
+    (False, SRAM.replace("FS", "FE"), [(DEVICE, "300 300 301 301")]),  # turned on its side
+    (False, CHIP, [(DEVICE, "300 300 301 301")]),  # no macro in this layout
 ])
-def test_only_errors_in_bond_pads_are_left_out(tmp_path, passes, errors):
-    lines = ["chip_top", "-" * 40]
+def test_only_errors_in_the_foundrys_blocks_are_left_out(tmp_path, passes, layout, errors):
+    (tmp_path / "def").mkdir()
+    (tmp_path / "def" / "design.def").write_text(f"UNITS DISTANCE MICRONS 2000 ;\nCOMPONENTS 1 ;\n    {layout}\n")
+    lines = ["design", "-" * 40]
     for rule in dict.fromkeys(rule for rule, _ in errors):
-        boxes = [" " + " ".join(f"{number}.000um" for number in box.split()) for name, box in errors if name == rule]
+        boxes = [" " + " ".join(f"{float(side):.3f}um" for side in box.split()) for name, box in errors if name == rule]
         lines += [rule, "-" * 40, *boxes, "-" * 40]
     report, metrics = tmp_path / "drc.magic.rpt", tmp_path / "metrics.json"
     report.write_text("\n".join([*lines, f"[INFO] COUNT: {len(errors)}", "[INFO] Should be divided by 3 or 4", ""]))
@@ -119,6 +133,21 @@ def test_nightly_seed_replays_the_same_run():
     assert set(latches) == {"auto", "off"}
 
 
+def test_nightly_draws_a_layout():
+    drawn = [nightly.draw_layout(seed) for seed in range(30)]
+    assert drawn == [nightly.draw_layout(seed) for seed in range(30)]
+    parts = " ".join(drawn).split()
+    assert {"--inverse", "--natural-order", "auto", "off"} < set(parts)
+    assert {str(size) for size in nightly.SIZES[:-1]} <= {b for a, b in zip(parts, parts[1:]) if a == "--points"}
+
+
+def test_nightly_prints_the_layout_for_the_workflow(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["nightly.py", "--seed", "7", "--layout"])
+    nightly.main()
+    [design] = json.loads(capsys.readouterr().out)
+    assert design == {"name": "random", "options": nightly.draw_layout(7)}
+
+
 def test_nightly_reports_a_broken_design(monkeypatch):
     def broken(config, folder, latches):
         files = generate(config, folder, latches=latches)
@@ -157,8 +186,9 @@ def test_release_packs_the_layouts_and_lists_them(tmp_path):
     assert {path.name for path in (tmp_path / "out").iterdir()} == {"chip.zip", "fft16.zip", "fft64.zip", "notes.md"}
     with zipfile.ZipFile(tmp_path / "out" / "fft64.zip") as packed:
         folders = {f"fft64/{kind}/design.{kind}" for kind in kinds if kind != "power.json"}
-        assert set(packed.namelist()) == {"fft64/metrics.json", "fft64/power.json", *folders}
-    table = (tmp_path / "out" / "notes.md").read_text().splitlines()[-3:]
+        assert set(packed.namelist()) == {"fft64/metrics.json", "fft64/power.json", "fft64/LICENSE", *folders}
+        assert packed.read("fft64/LICENSE") == (ROOT / "LICENSE").read_bytes()
+    table = [line for line in (tmp_path / "out" / "notes.md").read_text().splitlines() if line.startswith("|")][2:]
     assert table[0] == "| fft16 | 0.50 | 0.25 | 1.23 | 0.13 | 124.04 | 7.80 |"
     assert table[2] == "| chip | 4.90 | 2.45 | 1.23 | 0.13 |  |  |"
     assert table[1].split()[1] == "fft64"

@@ -7,6 +7,9 @@ without. A new seed drives the test data as well.
 The same seed and count always give the same run:
 
     python3 scripts/nightly.py --seed 123 --count 24
+
+With --layout, it only prints the design whose layout belongs to the seed, as
+layout.yml takes it.
 """
 
 import argparse
@@ -16,7 +19,7 @@ import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,6 +31,7 @@ from simulation import simulate, sram_models, stand_ins  # noqa: E402
 from test_fft import TEST_COUNT  # noqa: E402
 
 SIZES = (16, 32, 64, 128, 256, 512, 1024)
+LARGEST_LAYOUT = 3  # mm2, which takes about two hours
 
 
 def draw(seed, count):
@@ -40,6 +44,20 @@ def draw(seed, count):
         )
         cases.append((config, rng.choice(("auto", "off")), rng.randrange(1, 1 << 31)))
     return cases
+
+
+def draw_layout(seed):
+    """Return the generator's options for a random FFT that isn't too large to lay out every night."""
+    rng = random.Random(seed)
+    while True:
+        [(config, latches, _)] = draw(rng.randrange(1 << 32), 1)
+        config = replace(config, points=rng.choice(SIZES))
+        with tempfile.TemporaryDirectory() as folder:
+            generate(config, folder, latches=latches)
+            area = json.loads((Path(folder) / "summary.json").read_text())["estimated_area_mm2"]
+        if area <= LARGEST_LAYOUT:
+            options = f"--points {config.points} --width {config.width} --twiddle-width {config.twiddle_width}"
+            return options + " --inverse" * config.inverse + " --natural-order" * config.natural_order + f" --latches {latches}"
 
 
 def judge(config, latches, data_seed, folder):
@@ -74,7 +92,11 @@ def main():
     parser.add_argument("--count", type=int, default=24)
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--report", help="file to append a Markdown table to")
+    parser.add_argument("--layout", action="store_true", help="only print a design for layout.yml")
     args = parser.parse_args()
+    if args.layout:
+        print(json.dumps([{"name": "random", "options": draw_layout(args.seed)}]))
+        return
     if args.count < 1:
         parser.error("--count must be at least 1")
 

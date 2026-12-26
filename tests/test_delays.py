@@ -13,7 +13,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from delays import CHECK, LIBRARY, add_delays, read_sdf, simulate, split_paths
+from delays import CHECK, LIBRARY, SRAM, add_delays, identifier, read_sdf, simulate, split_paths
 from gf180fft.generate import generate
 from model.fft import Config
 from netlist import cell_models
@@ -44,9 +44,7 @@ def sdf(wires, cells):
 
     return SDF.format(
         wires="\n".join(f"    (INTERCONNECT {ends} {times(delay)})" for ends, delay in wires.items()),
-        cells="\n".join(
-            f' (CELL\n  (CELLTYPE "{LIBRARY}__{kind}")\n  (INSTANCE {name})\n{lines})' for kind, name, lines in cells
-        ),
+        cells="\n".join(f' (CELL\n  (CELLTYPE "{kind}")\n  (INSTANCE {name})\n{lines})' for kind, name, lines in cells),
     )
 
 
@@ -60,7 +58,7 @@ def run(verilog, testbench, folder, **parameters):
 
 def test_read_sdf():
     text = sdf({r"a\.b\[3\].Z u\.v\[7\]\$x.A1": (0.25, 0.5), "clk c.CLK": (0.1, 0.2), "c.Q o_re[3]": (1, 1)}, [
-        ("nand2_1", r"u\.v\[7\]\$x", """\
+        (f"{LIBRARY}__nand2_1", r"u\.v\[7\]\$x", """\
   (DELAY
    (ABSOLUTE
     (IOPATH A1 ZN (0.100:0.150:0.200) (0.300:0.300:0.300))
@@ -69,7 +67,7 @@ def test_read_sdf():
    )
   )
 """),
-        ("latq_1", "c", """\
+        (f"{LIBRARY}__latq_1", "c", """\
   (TIMINGCHECK
     (SETUP (posedge D) (negedge E) (0.232:0.232:0.232))
     (SETUP (negedge D) (negedge E) (1.019:1.019:1.019))
@@ -176,7 +174,8 @@ def pipe(skew):
     }
     inverter = "  (DELAY\n   (ABSOLUTE\n    (IOPATH I ZN (0.500:0.500:0.500) (0.700:0.700:0.700))\n   )\n  )\n"
     return PIPE, sdf(wires, [
-        ("dffq_1", "first", REGISTER), ("inv_1", r"u_a\.inv\[3\]", inverter), ("dffq_1", "last", REGISTER),
+        (f"{LIBRARY}__dffq_1", "first", REGISTER), (f"{LIBRARY}__inv_1", r"u_a\.inv\[3\]", inverter),
+        (f"{LIBRARY}__dffq_1", "last", REGISTER),
     ]), INVERTER
 
 
@@ -234,11 +233,73 @@ def test_what_a_cell_stores(tmp_path, cell, setup, hold):
     )
     lines = f"  (DELAY\n   (ABSOLUTE\n    (IOPATH {edge.split()[1]} Q (0.1:0.1:0.1) (0.1:0.1:0.1))\n   )\n  )\n  (TIMINGCHECK\n{limits}  )\n"
     netlist = f"module one (store, open, d, q);\n input store, open, d;\n output q;\n {LIBRARY}__{cell}\nendmodule\n"
-    verilog = add_delays(netlist, sdf({}, [(kind, "u_cell", lines)]), "", max)
+    verilog = add_delays(netlist, sdf({}, [(f"{LIBRARY}__{kind}", "u_cell", lines)]), "", max)
     for change, holds in ((-setup - 0.001, "1"), (-setup + 0.001, "x"), (hold - 0.001, "x"), (hold + 0.001, "0")):
         output = run(verilog, CELL_BENCH, tmp_path, CHANGE=change)
         assert output.endswith(f"holds {holds}\n")
         assert ("violation" in output) == (holds == "x")
+
+
+MACRO = f"{SRAM}__sram256x8m8wm1"
+STAND_INS = (Path(__file__).resolve().parent.parent / "rtl" / "gf180mcu_fd_ip_sram_stubs.v").read_text()
+MACRO_PINS = [*(f"{port}[{bit}]" for port in ("D", "A", "WEN") for bit in range(8)), "GWEN", "CEN"]
+MACRO_NETLIST = f"""
+module one (clk, pins, q);
+ input clk;
+ input [25:0] pins;
+ output [7:0] q;
+ {MACRO} \\u_memory.g_macro[0].u_sram  (.CLK(clk),
+    .CEN(pins[25]),
+    .GWEN(pins[24]),
+    .WEN(pins[23:16]),
+    .A(pins[15:8]),
+    .D(pins[7:0]),
+    .Q(q));
+endmodule
+"""
+MACRO_BENCH = """
+module bench;
+    parameter PIN = 0, CHANGE = 0; // when this pin changes, in ns after the third edge
+    reg         clk  = 1'b0;
+    reg  [25:0] pins = {2'b00, 8'h00, 8'h81, 8'ha5}; // write
+    wire [7:0]  q;
+    one u_one (clk, pins, q);
+    initial forever #5 clk = ~clk;
+    initial begin
+        #10 pins[24] = 1'b1; // read
+        #7.7 $write("%b ", q);
+        #0.5 $write("%b ", q);
+        #1.1 $display("%b", q);
+        timing.watch = 1'b1;
+        #15 $finish(0);
+    end
+    initial #(25 + CHANGE) pins[PIN] = ~pins[PIN];
+endmodule
+"""
+
+
+@pytest.mark.parametrize("pin", ["CEN", "GWEN", "WEN[0]", "A[7]", "D[3]"])
+def test_sram_macro(tmp_path, pin):
+    """Each pin has its own setup and hold time. Here the clock also arrives 0.25 ns after the data."""
+    limits = {name: (0.5 + 0.01 * index, 0.3 + 0.01 * index) for index, name in enumerate(MACRO_PINS)}
+    paths = "".join(
+        f"    (COND CEN== 1'b0 && GWEN== 1'b1\n     (IOPATH CLK Q[{bit}] (2.500:2.500:2.500) (3.000:3.000:3.000)))\n"
+        if bit else "    (IOPATH CLK Q[0] (4.000:4.000:4.000) (4.000:4.000:4.000))\n" for bit in range(8)
+    )
+    checks = "".join(
+        f"    ({limit} (posedge {name}) (posedge CLK) ({time:.3f}:{time:.3f}:{time:.3f}))\n"
+        for name, times in limits.items() for limit, time in zip(("SETUP", "HOLD"), times)
+    )
+    cell = f"  (DELAY\n   (ABSOLUTE\n{paths}   )\n  )\n  (TIMINGCHECK\n{checks}  )\n"
+    name = r"u_memory\.g_macro\[0\]\.u_sram"
+    delays = sdf({f"clk {name}.CLK": (0.25, 0.25)}, [(MACRO, name, cell)])
+    verilog = add_delays(MACRO_NETLIST, delays, STAND_INS, max)
+    setup, hold = limits[pin]
+    for change, kind in ((-setup - 0.001, None), (-setup + 0.001, "Setup"), (hold - 0.001, "Hold"), (hold + 0.001, None)):
+        output = run(verilog, MACRO_BENCH, tmp_path, PIN=MACRO_PINS.index(pin), CHANGE=0.25 + change)
+        assert output.startswith("xxxxxxxx 1x1xx1xx 10100101\n")
+        reported = re.findall(r"(\w+) violation in \S+\.check_(\w+)", output)
+        assert reported == ([(kind, identifier(pin).lower())] if kind else [])
 
 
 def test_testbench_runs_around_a_netlist(tmp_path):
@@ -261,11 +322,10 @@ def test_finished_netlist_with_delays(tmp_path, corner, pick, speed):
     """
     folder, netlist = (Path(os.environ[name]).resolve() for name in ("FFT_FOLDER", "FFT_NETLIST"))
     summary = json.loads((folder / "summary.json").read_text())
-    if summary["sram_macros"]:
-        pytest.skip("the SRAM macros have no model with delays yet")
     name = summary["module"]
     delays = netlist.parents[1] / "sdf" / corner / f"{name}__{corner}.sdf"
-    verilog = add_delays(netlist.read_text(), delays.read_text(), cell_models(tmp_path).read_text(), pick)
+    logic = "".join(file.read_text() for file in (cell_models(tmp_path), *folder.glob("stubs/*.v")))
+    verilog = add_delays(netlist.read_text(), delays.read_text(), logic, pick)
     output = simulate(verilog, folder, name, summary["width"], tmp_path, 1000 / summary["clock_mhz"] / speed, 0.4)
     passed = "PASS" in output and "violation" not in output
     assert passed == (speed == 1), output[-1000:]

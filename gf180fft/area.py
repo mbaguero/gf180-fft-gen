@@ -3,7 +3,7 @@
 import math
 
 from gf180fft.latches import SHORTEST, lanes_and_stages
-from gf180fft.sram import macro_area
+from gf180fft.sram import macro_area, place
 
 ASPECT_RATIO = 1.5  # of the core, height divided by width
 MARGINS = 13.44, 31.36  # um that LibreLane adds to the core's width and height
@@ -43,8 +43,11 @@ def cell_area(config, lines):
     )
 
 
-def block_size(config, lines, macros):
-    """Estimate the width and height of the whole layout in um."""
-    core = cell_area(config, lines) / utilization(lines) + macro_area(macros)
-    width = math.sqrt(core / ASPECT_RATIO)
-    return width + MARGINS[0], width * ASPECT_RATIO + MARGINS[1]
+def floorplan(config, lines, macros):
+    """Estimate the width and height of the whole layout in um. Return them after {macro: (x, y)}, the places of SRAM macros."""
+    area = cell_area(config, lines) / utilization(lines) + macro_area(macros)
+    places, width = {}, math.sqrt(area / ASPECT_RATIO)
+    height = width * ASPECT_RATIO
+    if macros:
+        places, width, height = place(macros, area, ASPECT_RATIO)
+    return places, width + MARGINS[0], height + MARGINS[1]

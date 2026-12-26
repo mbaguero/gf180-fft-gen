@@ -69,9 +69,8 @@ module sram_delay_proof #(
     output wire             place_ok
 );
 
-    localparam ODD   = DEPTH % 2;
-    localparam EVEN  = DEPTH - ODD;
-    localparam WORDS = EVEN - 2; // in the memory
+    localparam INNER = DEPTH - 2 + DEPTH % 2; // without the registers on both sides
+    localparam WORDS = INNER - 2;             // in the memory
     localparam BITS  = WORDS <= 128 ? 6 : WORDS <= 256 ? 7 : 8;
 
     wire [WIDTH-1:0] o_data;
@@ -97,6 +96,7 @@ module sram_delay_proof #(
     (* hierconn *) wire               \u_delay.full ;
     (* hierconn *) wire               \u_delay.fresh ;
     (* hierconn *) wire [WIDTH-1:0]   \u_delay.in ;
+    (* hierconn *) wire [WIDTH-1:0]   \u_delay.out ;
     (* hierconn *) wire [WIDTH-1:0]   \u_delay.first ;
     (* hierconn *) wire [WIDTH-1:0]   \u_delay.kept_first ;
     (* hierconn *) wire [WIDTH-1:0]   \u_delay.kept_second ;
@@ -116,10 +116,9 @@ module sram_delay_proof #(
     reg  [BITS+2:0]  later;          // words accepted after it
     reg  [WIDTH-1:0] word;
 
-    // The place of the word on the input in its pair and in the memory. An odd
-    // delay holds the word back until the next one is accepted.
+    // The place of the word on the input in its pair and in the memory. It gets
+    // there when the next word is accepted.
     wire [BITS+1:0]  next  = count == WORDS - 1 ? 0 : count + 1'b1;
-    wire [BITS+1:0]  place = ODD ? next : count;
     wire             due   = started && following && later == DEPTH - 1;
 
     always @(posedge clk) begin
@@ -138,9 +137,9 @@ module sram_delay_proof #(
                     later <= later + 1'b1;
                     if (due) following <= 1'b0;
                 // The solver may watch any address, so this leaves no word out.
-                end else if (mark && place[BITS:1] == watched) begin
+                end else if (mark && next[BITS:1] == watched) begin
                     following <= 1'b1;
-                    half      <= place[0];
+                    half      <= next[0];
                     later     <= 0;
                     word      <= i_data;
                 end
@@ -160,19 +159,21 @@ module sram_delay_proof #(
         && (~\u_delay.fresh | \u_delay.second )
         && (watched >= WORDS / 2 || was_written == (wrapped | (watched < count[BITS+1:1]))));
 
-    // Words accepted after this one reached `in`, and the count that gives.
-    wire [BITS+2:0]  passed  = later - ODD;
-    wire [BITS+3:0]  total   = {watched, half} + passed + 1'b1;
-    wire [BITS+3:0]  excess  = total >= 2 * WORDS ? 2 * WORDS : total >= WORDS ? WORDS : 0;
+    // The words accepted after this one left `in`, and the count that gives.
+    wire             arrives = later == 0;
+    wire [BITS+2:0]  passed  = later - 1'b1;
+    wire [BITS+3:0]  total   = {watched, half} + later;
+    wire [BITS+3:0]  excess  =
+        total >= 3 * WORDS ? 3 * WORDS : total >= 2 * WORDS ? 2 * WORDS : total >= WORDS ? WORDS : 0;
 
-    wire             arrives = ODD && later == 0;
-    wire             counted = count == (arrives ? {watched, half} : total - excess);
+    wire             counted = count == total - excess;
     wire [WIDTH-1:0] is_at   =
         arrives                      ? \u_delay.in :
-        passed == EVEN - 1           ? o_data :
-        passed == EVEN - 2 && half   ? \u_delay.kept_second :
-        passed == EVEN - 2           ? (\u_delay.fresh ? \u_delay.read_first  : \u_delay.kept_first ) :
-        passed == EVEN - 3 && half   ? (\u_delay.fresh ? \u_delay.read_second : \u_delay.kept_second ) :
+        passed == INNER              ? o_data :
+        passed == INNER - 1          ? \u_delay.out :
+        passed == INNER - 2 && half  ? \u_delay.kept_second :
+        passed == INNER - 2          ? (\u_delay.fresh ? \u_delay.read_first  : \u_delay.kept_first ) :
+        passed == INNER - 3 && half  ? (\u_delay.fresh ? \u_delay.read_second : \u_delay.kept_second ) :
         passed == 0 && !half         ? \u_delay.first :
         half                         ? \u_delay.u_memory.stored [WIDTH-1:0] :
                                        \u_delay.u_memory.stored [2*WIDTH-1:WIDTH];

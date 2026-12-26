@@ -22,6 +22,7 @@ block, and no part of the block farther than REACH from them.
 import argparse
 import collections
 import csv
+import itertools
 import json
 import math
 import os
@@ -47,6 +48,7 @@ REACH = 75  # um along a strap on Metal4, to the nearest one of the same supply 
 WIRE_LIMIT = 0.67  # mA for each um of width, on Metal1 to Metal4
 CUT_LIMIT = 0.18  # mA for each cut of a via
 HIGHEST_SUPPLY = 1.1  # 5.5 V drives that much more current than 5 V
+NEAR = 6  # um, more than a cut can be away from the piece of a via that has it in OpenROAD's report
 
 
 def record(sources, summary, work):
@@ -97,7 +99,7 @@ class Grid(NamedTuple):
     height: float  # of the block
     straps: dict  # {supply: x of each of its straps on Metal4}
     widths: dict  # {layer: width of its narrowest wire}
-    cuts: int  # in the smallest via
+    cuts: dict  # {(supply, lower layer): (x, y) of each cut of a via}
 
 
 def read_grid(layout):
@@ -107,22 +109,29 @@ def read_grid(layout):
 
     units = int(re.search(r"^UNITS DISTANCE MICRONS (\d+)", layout, re.M)[1])
     height = int(re.search(r"^DIEAREA \( 0 0 \) \( \d+ (\d+) \)", layout, re.M)[1]) / units
-    straps, widths, used = {supply: set() for supply in SUPPLIES}, collections.defaultdict(list), set()
+    kinds = {}  # {name of a via: (lower layer, (x, y) of each cut from its middle)}
+    for name, body in re.findall(r"^\s*- (\w+)([^;]*);", section("VIAS"), re.M):
+        numbers = {word: (int(a), int(b)) for word, a, b in re.findall(r"\+ (\w+) (\d+) (\d+)", body)}
+        (width, depth), (space_x, space_y) = numbers["CUTSIZE"], numbers["CUTSPACING"]
+        rows, columns = numbers.get("ROWCOL", (1, 1))  # a via with a single cut leaves it out
+        kinds[name] = re.search(r"\+ LAYERS (\w+)", body)[1], [
+            ((column - (columns - 1) / 2) * (width + space_x), (row - (rows - 1) / 2) * (depth + space_y))
+            for row in range(rows) for column in range(columns)
+        ]
+    straps, widths, cuts = {supply: set() for supply in SUPPLIES}, collections.defaultdict(list), collections.defaultdict(list)
     for net in re.split(r"^\s*- ", section("SPECIALNETS"), flags=re.M)[1:]:
-        used.update(re.findall(r"\) (\w+)", net))
+        for x, y, name in re.findall(r"\( (\d+) (\d+) \) (\w+)", net):
+            lower, offsets = kinds[name]
+            cuts[net.split()[0], lower] += [((int(x) + dx) / units, (int(y) + dy) / units) for dx, dy in offsets]
         for layer, width, x, end in re.findall(r"(Metal\d) (\d+) \+ SHAPE \w+ \( (\d+) \d+ \) \( (\S+) \S+ \)", net):
             widths[layer].append(int(width) / units)
             if layer == "Metal4" and end in ("*", x):
                 straps[net.split()[0]].add(int(x) / units)
     if set(widths) != {"Metal1", "Metal4"}:
         raise ValueError(f"expected power wires on Metal1 and Metal4, not on {sorted(widths)}")
-    cuts = [
-        int(rows) * int(columns)
-        for name, rows, columns in re.findall(r"^\s*- (\w+)[^;]*\+ ROWCOL (\d+) (\d+)", section("VIAS"), re.M) if name in used
-    ]
     return Grid(
         height, {supply: sorted(places) for supply, places in straps.items()},
-        {layer: min(found) for layer, found in widths.items()}, min(cuts),
+        {layer: min(found) for layer, found in widths.items()}, cuts,
     )
 
 
@@ -132,19 +141,60 @@ def feeds(grid, supply):
     return [(x, (row + 0.5) * grid.height / rows) for x in grid.straps[supply] for row in range(rows)]
 
 
+def nearest_of(places):
+    """Return a function that finds the place nearest to another one, or None if all are farther than NEAR."""
+    cells = collections.defaultdict(list)
+    for x, y in places:
+        cells[x // NEAR, y // NEAR].append((x, y))
+
+    def nearest(place):
+        around = itertools.product(*([number // NEAR + step for step in (-1, 0, 1)] for number in place))
+        close = [(math.dist(place, other), other) for cell in around for other in cells.get(cell, ())]
+        distance, other = min(close, default=(math.inf, None))
+        return other if distance <= NEAR else None
+
+    return nearest
+
+
+def heaviest_via(pieces, cuts):
+    """Return the largest load of a via, as a share of its limit.
+
+    `pieces` has the current in mA of each via in OpenROAD's report and the place where
+    it meets the upper wire, and `cuts` has the places of all cuts. The report splits a
+    large via into pieces and doesn't say how many cuts each has. So each cut counts for
+    the piece nearest to it, and a piece without any joins the one with the nearest cut.
+    """
+    nearest_piece = nearest_of({place for _, place in pieces})
+    counts = collections.Counter(map(nearest_piece, cuts))
+    if None in counts:
+        raise ValueError(f"no current for {counts[None]} cuts of vias")
+    nearest_with_cuts = nearest_of(counts)
+    currents = collections.Counter()
+    for current, place in pieces:
+        currents[nearest_with_cuts(place)] += current
+    if None in currents:
+        raise ValueError(f"no cuts for {currents[None]:.2g} mA in the vias")
+    return max(current / (CUT_LIMIT * counts[place]) for place, current in currents.items())
+
+
 def loads(grid, currents):
     """Return {part of the grid: its largest current, as a share of the foundry's limit}.
 
-    `currents` has a row of OpenROAD's report for each piece of a wire or via.
+    `currents` is {supply: OpenROAD's report}, with a row for each piece of a wire or via.
     """
-    limits = {**{layer: WIRE_LIMIT * width for layer, width in grid.widths.items()}, "vias": CUT_LIMIT * grid.cuts}
-    largest = dict.fromkeys(limits, 0)
-    for row in currents:
-        layers = {row["Node0 Layer"], row["Node1 Layer"]}
-        part = "vias" if len(layers) == 2 else layers.pop()
-        if part in limits:  # there are also short pieces of Metal2 and Metal3 between two vias
-            largest[part] = max(largest[part], 1000 * abs(float(row["Current"])))
-    return {part: HIGHEST_SUPPLY * current / limits[part] for part, current in largest.items()}
+    largest = {**dict.fromkeys(grid.widths, 0), "vias": 0}
+    for supply, rows in currents.items():
+        vias = collections.defaultdict(list)  # {lower layer: [(current in mA, (x, y) of the upper end)]}
+        for row in rows:
+            current = HIGHEST_SUPPLY * 1000 * abs(float(row["Current"]))
+            (lower, _), (upper, end) = sorted((row[f"{node} Layer"], node) for node in ("Node0", "Node1"))
+            if lower != upper:
+                vias[lower].append((current, (float(row[f"{end} X location"]), float(row[f"{end} Y location"]))))
+            elif lower in grid.widths:  # and not a short piece of Metal2 or Metal3 between two vias, or a macro's own wire
+                largest[lower] = max(largest[lower], current / (WIRE_LIMIT * grid.widths[lower]))
+        for lower, pieces in vias.items():
+            largest["vias"] = max(largest["vias"], heaviest_via(pieces, grid.cuts.get((supply, lower), [])))
+    return largest
 
 
 def in_container(folders):
@@ -194,8 +244,8 @@ def estimate(final, folder, summary, openroad=None):
             print(result.stdout, file=sys.stderr)
             result.check_returncode()
             power[state] = read_report(result.stdout)
-        rows = [row for supply in SUPPLIES for row in csv.DictReader((work / f"{supply}.csv").read_text().splitlines())]
-    return power, loads(grid, rows)
+        currents = {supply: list(csv.DictReader((work / f"{supply}.csv").read_text().splitlines())) for supply in SUPPLIES}
+    return power, loads(grid, currents)
 
 
 def main(final, openroad=None):

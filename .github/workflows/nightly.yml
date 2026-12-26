@@ -1,7 +1,8 @@
 name: Nightly
 
 # Random configurations against the reference model, and layouts that take too
-# long for every pull request. Each run prints the seed that replays it.
+# long for every pull request. One of those is random too. Each run prints the
+# seed that replays it.
 on:
   schedule:
     - cron: "17 8 * * *"
@@ -54,8 +55,31 @@ jobs:
           {"name": "fft256", "options": "--points 256"},
           {"name": "fft512", "options": "--points 512"},
           {"name": "fft1024", "options": "--points 1024"},
-          {"name": "fft1024-natural", "options": "--points 1024 --natural-order"}
+          {"name": "fft1024-natural", "options": "--points 1024 --natural-order"},
+          {"name": "fft1024-sram", "options": "--points 1024 --sram 512"}
         ]
+
+  draw-layout:
+    name: Draw a random layout
+    runs-on: ubuntu-24.04
+    outputs:
+      designs: ${{ steps.draw.outputs.designs }}
+    steps:
+      - uses: actions/checkout@v6
+      - run: pip install -r requirements.txt
+      - name: Draw it
+        id: draw
+        env:
+          SEED: ${{ inputs.seed || github.run_number }}
+        run: echo "designs=$(python3 scripts/nightly.py --seed "$SEED" --layout)" | tee -a "$GITHUB_OUTPUT"
+
+  random-layout:
+    name: Layout
+    needs: draw-layout
+    uses: ./.github/workflows/layout.yml
+    with:
+      minutes: 350
+      designs: ${{ needs.draw-layout.outputs.designs }}
 
   chip:
     name: Chip

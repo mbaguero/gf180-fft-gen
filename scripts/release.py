@@ -16,6 +16,7 @@ from pathlib import Path
 PACKED = ("gds", "lef", "vh", "nl", "pnl", "spef", "lib", "metrics.json", "power.json")
 # Only a block inside a chip needs an outline with pins, and scripts/power.py takes only an FFT.
 CHIP_LACKS = ("lef", "power.json")
+LICENSE = Path(__file__).parents[1] / "LICENSE"
 COLUMNS = {
     "Area (mm²)": ("design__die__area", 1e-6),
     "Cells (mm²)": ("design__instance__area__stdcell", 1e-6),
@@ -36,6 +37,7 @@ def pack(final, archive):
                 raise FileNotFoundError(final / kind)
             for file in files:
                 packed.write(file, Path(archive.stem) / file.relative_to(final))
+        packed.write(LICENSE, Path(archive.stem) / "LICENSE")
 
 
 def notes(results):
@@ -50,12 +52,23 @@ Each `.zip` file holds one of these layouts.
 
 Every layout below is clean: timing at 40 MHz in all nine corners, design rules,
 antennas, and the match between layout and netlist. Each finished netlist also
-gives the reference model's results in simulation. A slack is the time left over
-in the worst corner. The power is an estimate at 5 V and 25 °C, with a random
-sample on every clock and without samples. It leaves out glitches, so expect
-somewhat more.
+gives the reference model's results in simulation. Those of the FFTs do so with
+their real delays too, and their power wires carry no more current than the
+foundry allows.
+
+Two tools check the design rules. The rules of one, Magic, don't fit the inside of
+the foundry's own bond pads and SRAM macros. KLayout, with the foundry's rules,
+accepts them. So Magic's errors inside those are left out.
+
+In the table, a slack is the time left over in the worst corner. The power is an
+estimate at 5 V and 25 °C, with a random sample on every clock and without
+samples. It leaves out glitches, so expect somewhat more.
 
 {table}
+
+The layouts contain cells of GlobalFoundries' open GF180MCU kit, and the chip also
+contains parts of wafer.space's template. All of them come under the same license
+as this project, Apache-2.0. Each `.zip` file holds a copy of it.
 """
 
 

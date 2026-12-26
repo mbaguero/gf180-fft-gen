@@ -32,13 +32,13 @@ VENDOR = {
 # Each entry is (depth, stored width, words in each macro, macros, flip-flops).
 # The depths are the longest that generated FFTs hold.
 SIZES = [
-    (128, 32, 64, 8, 4 * 32 + 9),
-    (256, 32, 128, 8, 4 * 32 + 10),
-    (512, 32, 256, 8, 4 * 32 + 11),
-    (128, 18, 64, 5, 4 * 18 + 9),
-    (512, 48, 256, 12, 4 * 48 + 11),
+    (128, 32, 64, 8, 6 * 32 + 9),
+    (256, 32, 128, 8, 6 * 32 + 10),
+    (512, 32, 256, 8, 6 * 32 + 11),
+    (128, 18, 64, 5, 6 * 18 + 9),
+    (512, 48, 256, 12, 6 * 48 + 11),
     (127, 32, 64, 8, 5 * 32 + 9),
-    (254, 32, 128, 8, 4 * 32 + 10),
+    (254, 32, 128, 8, 6 * 32 + 10),
     (255, 32, 128, 8, 5 * 32 + 10),
     (511, 32, 256, 8, 5 * 32 + 11),
     (255, 16, 128, 4, 5 * 16 + 10),
@@ -49,19 +49,20 @@ SHORT = [(depth, 32) for depth in (8, 16, 32, 64)] + [
     (depth, 16) for depth in (6, 7, 12, 14, 15, 24, 28, 30, 31, 56, 60, 62, 63, 124, 126)
 ]
 # The limits of the design, and the last depths that fit each macro.
-LIMITS = [(depth, 32) for depth in (4, 5, 130, 131, 132, 258, 259, 260, 514, 515)]
+LIMITS = [(depth, 32) for depth in (5, 6, 131, 132, 133, 259, 260, 261, 515, 516)]
 
 # Each entry is (name, depth, file, text in that file, replacement).
 SEEDED_BUGS = [
-    ("one_late", 128, "gf180fft_sram_delay", "PAIRS        = DEPTH / 2 - 1", "PAIRS        = DEPTH / 2"),
-    ("one_early", 127, "gf180fft_sram_delay", "assign in = held", "assign in = i_data"),
+    ("one_late", 128, "gf180fft_sram_delay", "PAIRS        = (DEPTH - 3) / 2", "PAIRS        = (DEPTH - 1) / 2"),
+    ("one_early", 128, "gf180fft_sram_delay", "assign o_data = held", "assign o_data = out"),
     ("trusts_output_during_gap", 128, "gf180fft_sram_delay", "if (fresh) begin", "if (fresh & en) begin"),
     ("trusts_output_after_gap", 128, "gf180fft_sram_delay", "fresh ? read_first : kept_first", "read_first"),
     ("stores_output_too_late", 128, "gf180fft_sram_delay", "fresh ? read_first : kept_first", "kept_first"),
-    ("changes_during_gap", 128, "gf180fft_sram_delay", "if (en) o_data", "o_data"),
+    ("changes_during_gap", 128, "gf180fft_sram_delay", "if (en) out", "out"),
     ("swaps_pair", 128, "gf180fft_sram_delay", ".i_data({first, in})", ".i_data({in, first})"),
     ("first_word_ignores_gap", 128, "gf180fft_sram_delay", "if (en) first", "first"),
-    ("input_register_ignores_gap", 127, "gf180fft_sram_delay", "if (en) held", "held"),
+    ("input_register_ignores_gap", 128, "gf180fft_sram_delay", "if (en) in", "in"),
+    ("output_register_ignores_gap", 128, "gf180fft_sram_delay", "if (en) held", "held"),
     ("reads_too_early", 128, "gf180fft_sram_delay", "& ~second & full;", "& ~second;"),
     ("reads_and_writes_at_once", 128, "gf180fft_sram_delay", "en & ~second & full;", "en & full;"),
     ("reads_during_gap", 128, "gf180fft_sram_delay", "read  = ~rst & en &", "read  = ~rst &"),
@@ -176,7 +177,7 @@ def test_stub_has_the_macros_ports(words):
     assert stub == ports(vendor, macro(words))
 
 
-@pytest.mark.parametrize("depth", [4, 5, 127, 128, 130, 131, 254, 255, 256, 511, 512, 515])
+@pytest.mark.parametrize("depth", [5, 6, 127, 128, 131, 132, 254, 255, 256, 511, 512, 516])
 def test_lint(depth):
     for width in (16, 18, 32, 48):
         subprocess.run(
@@ -209,9 +210,9 @@ def test_storage(tmp_path, depth, width, words, macros, flip_flops):
     assert "signed" not in (tmp_path / "netlist.v").read_text()
 
 
-@pytest.mark.parametrize("depth", [3, 516])
+@pytest.mark.parametrize("depth", [4, 517])
 def test_other_depths_are_refused(tmp_path, depth):
-    name = "gf180fft_sram_delay_needs_a_DEPTH_from_4_to_515"
+    name = "gf180fft_sram_delay_needs_a_DEPTH_from_5_to_516"
     yosys = synthesize(tmp_path, depth, 32)
     verilator = subprocess.run(
         ["verilator", "--lint-only", "--top-module", SRAM_DELAY.stem, f"-GDEPTH={depth}", SRAM_DELAY, SRAM, STUBS],

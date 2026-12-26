@@ -14,9 +14,10 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+from gf180fft.area import MARGINS, cell_area, floorplan, utilization
 from gf180fft.generate import delay_lines, generate, module_name
 from gf180fft.latches import lanes_and_stages
-from gf180fft.sram import MACRO_GAP, MACRO_HEIGHTS, MACRO_WIDTH, macro_name
+from gf180fft.sram import CHANNEL, MACRO_GAP, MACRO_HEIGHTS, MACRO_WIDTH, macro_area, macro_instances, macro_name
 from model.fft import Config
 from simulation import sram_models, stand_ins
 from test_fft import TEST_COUNT, run
@@ -25,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Each entry is (configuration, `sram` option, `latches` option).
 DESIGNS = [
-    (Config(32, width=12, twiddle_width=14, natural_order=True), 4, "auto"),
+    (Config(32, width=12, twiddle_width=14, natural_order=True), 5, "auto"),
     (Config(512), 256, "auto"),
     (Config(1024), "auto", "off"),
 ]
@@ -56,7 +57,7 @@ SEEDED_BUGS = [
 # stages' delay lines in SRAM, the same for natural order, macros by the number of
 # words they hold).
 CHOICES = [
-    (Config(16), 4, "auto", [8, 4], [], {64: 8 + 8}),
+    (Config(16), 5, "auto", [8], [], {64: 8}),
     (Config(64, width=9, natural_order=True), 15, "auto", [32, 16], [31], {64: 5 + 5 + 5}),
     (Config(512, natural_order=True), "auto", "auto", [], [], {}),
     (Config(512, natural_order=True), "auto", "off", [], [], {}),
@@ -74,7 +75,7 @@ CHOICES = [
 # delay lines of 16 and 15 samples in SRAM.
 WRONG_CHOICES = [
     ("stage", "fft32", "gf180fft_butterfly #(.WIDTH(16), .LOG2_DEPTH(3)", "gf180fft_sram_butterfly #(.WIDTH(16), .LOG2_DEPTH(3)"),
-    ("reorder", "gf180fft_sram_reorder", "swap < SRAM_SWAPS", "swap >= SRAM_SWAPS"),
+    ("reorder", "gf180fft_sram_reorder", "swap < SRAM_SWAPS", "swap == SRAM_SWAPS"),
 ]
 
 
@@ -94,7 +95,7 @@ def test_longest_natural_order_delay_matches_model(tmp_path):
 
 def test_stand_ins_work_in_simulation(tmp_path):
     config = Config(16)
-    files = generate(config, tmp_path / "design", sram=4)
+    files = generate(config, tmp_path / "design", sram=8)
     assert run(files + stand_ins(files), config, tmp_path / "build") == (TEST_COUNT, 0)
 
 
@@ -187,8 +188,14 @@ def test_summary_and_settings_match_the_verilog(tmp_path, config, sram, latches,
     assert {name: macro for name, (macro, _, _) in placed.items()} == found
     heights = {macro_name(words): height for words, height in MACRO_HEIGHTS.items()}
     for (a, ax, ay), (b, bx, by) in itertools.combinations(placed.values(), 2):
-        space = max(abs(ax - bx) - MACRO_WIDTH, by - ay - heights[a], ay - by - heights[b])
-        assert space > MACRO_GAP - 0.01
+        above = max(by - ay - heights[a], ay - by - heights[b])
+        assert abs(ax - bx) > MACRO_WIDTH + MACRO_GAP - 0.01 or above > CHANNEL - 0.01
+    if placed:
+        [size] = re.findall(r"^DIE_AREA: \[0, 0, ([\d.]+), ([\d.]+)\]$", (tmp_path / "config.yaml").read_text(), re.M)
+        right, top = map(float, size)
+        assert all(x + MACRO_WIDTH < right and y + heights[macro] < top for macro, x, y in placed.values())
+        summary = json.loads((tmp_path / "summary.json").read_text())
+        assert summary["estimated_area_mm2"] == pytest.approx(right * top / 1e6, abs=0.01)
     # LibreLane's lint needs the ports of every size that gf180fft_sram.v names.
     ports = re.findall(r"(\w+)__blackbox_pp\.v", (tmp_path / "config.yaml").read_text())
     assert sorted(ports) == (sorted(heights) if macros else [])
@@ -211,6 +218,29 @@ def test_only_the_two_longest_delays_take_less_area_in_sram():
             assert in_sram == ([512, 511] if points == 1024 else [])
 
 
+def test_macros_stand_in_full_rows_below_the_cells():
+    for points, width, natural_order in itertools.product((16, 64, 256, 1024), range(8, 25), (False, True)):
+        config = Config(points, width, natural_order=natural_order)
+        for sram in ("auto", 5, 8, 16, 32, 64, 128, 256, 512):
+            lines = [line for part in delay_lines(config, sram, "off") for line in part]
+            macros = macro_instances(lines)
+            if not macros:
+                continue
+            places, right, top = floorplan(config, lines, macros)
+            assert places.keys() == {name for names in macros.values() for name in names}
+            # No strip is left beside the rows, and only the highest one may have gaps.
+            columns = sorted({x for x, _ in places.values()})
+            assert columns[-1] + MACRO_WIDTH + MACRO_GAP + MARGINS[0] == pytest.approx(right)
+            pins = Counter(round(places[name][1] + MACRO_HEIGHTS[words], 2) for words, names in macros.items() for name in names)
+            assert all(pins[y] == len(columns) for y in sorted(pins)[:-1])
+            assert max(pins) + CHANNEL < top
+            assert (right - MARGINS[0]) * (top - MARGINS[1]) >= (
+                cell_area(config, lines) / utilization(lines) + macro_area(macros) - 0.01
+            )
+            if points == 1024:
+                assert 0.6 < top / right < 3
+
+
 @pytest.mark.parametrize("sram", ["on", "", 3, -1, 256.0, None])
 def test_other_options_are_refused(tmp_path, sram):
     with pytest.raises(ValueError, match="sram must be"):
@@ -226,4 +256,10 @@ def test_command_line(tmp_path):
 
     assert generate_with("8").returncode == 0
     assert reported_storage(tmp_path / "8")[0] == ["sram", 4, 2, 1]
-    assert generate_with("always").stderr == "gf180fft: sram must be auto, off or a number of samples from 4\n"
+    assert generate_with("always").stderr == "gf180fft: sram must be auto, off or a number of samples from 5\n"
+
+
+@pytest.mark.parametrize("options,width", [({}, "1.6"), ({"clock_mhz": 41}, "3.2"), ({"sram": 8}, "3.2")], ids=str)
+def test_power_straps_are_wide_enough(tmp_path, options, width):
+    generate(Config(16), tmp_path, **options)
+    assert f"\nPDN_VWIDTH: {width} " in (tmp_path / "config.yaml").read_text()

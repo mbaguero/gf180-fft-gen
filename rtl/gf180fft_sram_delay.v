@@ -16,40 +16,46 @@
 // Nothing relies on a macro's output after the clock that follows a read. In
 // that clock the pair moves on into registers, even while `en` is low, and no
 // logic comes before them except one multiplexer. `kept_second` is free by
-// then, because its last word has moved to `o_data`.
+// then, because its last word has moved to `out`.
 //
-// Up to two words are outside the memory, so an even DEPTH stores DEPTH/2 - 1
-// pairs. An odd DEPTH adds one register at the input.
+// The macros can be far from the logic around the delay line. So a word waits in
+// a register before it goes to them, and leaves an even DEPTH through another.
 `default_nettype none
 
 module gf180fft_sram_delay #(
     parameter WIDTH = 32,
-    parameter DEPTH = 128 // 4 to 515
+    parameter DEPTH = 128 // 5 to 516
 ) (
     input  wire             clk,
     input  wire             rst,
     input  wire             en,
     input  wire [WIDTH-1:0] i_data,
-    output reg  [WIDTH-1:0] o_data
+    output wire [WIDTH-1:0] o_data
 );
 
-    localparam PAIRS        = DEPTH / 2 - 1;
+    // The rest is outside the memory: one word at the input, two in the middle,
+    // and one more at the output if DEPTH is even.
+    localparam PAIRS        = (DEPTH - 3) / 2;
     localparam ADDRESS_BITS = PAIRS <= 64 ? 6 : PAIRS <= 128 ? 7 : 8;
     localparam [ADDRESS_BITS-1:0] LAST = PAIRS[ADDRESS_BITS-1:0] - 1'b1;
 
-    wire [WIDTH-1:0] in;
+    // No such module exists, so every tool stops here with this name.
+    generate
+        if (DEPTH < 5 || DEPTH > 516) begin : g_refuse
+            gf180fft_sram_delay_needs_a_DEPTH_from_5_to_516 u_error ();
+        end
+    endgenerate
+
+    reg [WIDTH-1:0] in, out;
+    always @(posedge clk) if (en) in <= i_data;
 
     generate
-        // No such module exists, so every tool stops here with this name.
-        if (DEPTH < 4 || DEPTH > 515) begin : g_refuse
-            gf180fft_sram_delay_needs_a_DEPTH_from_4_to_515 u_error ();
-        end
-        if (DEPTH % 2 == 1) begin : g_odd
+        if (DEPTH % 2 == 0) begin : g_even
             reg [WIDTH-1:0] held;
-            always @(posedge clk) if (en) held <= i_data;
-            assign in = held;
-        end else begin : g_even
-            assign in = i_data;
+            always @(posedge clk) if (en) held <= out;
+            assign o_data = held;
+        end else begin : g_odd
+            assign o_data = out;
         end
     endgenerate
 
@@ -97,7 +103,7 @@ module gf180fft_sram_delay #(
             kept_first  <= read_first;
             kept_second <= read_second;
         end
-        if (en) o_data <= ~second ? kept_second : fresh ? read_first : kept_first;
+        if (en) out <= ~second ? kept_second : fresh ? read_first : kept_first;
     end
 
 endmodule
