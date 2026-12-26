@@ -171,8 +171,9 @@ def test_release_packs_the_layouts_and_lists_them(tmp_path):
     assert {path.name for path in (tmp_path / "out").iterdir()} == {"chip.zip", "fft16.zip", "fft64.zip", "notes.md"}
     with zipfile.ZipFile(tmp_path / "out" / "fft64.zip") as packed:
         folders = {f"fft64/{kind}/design.{kind}" for kind in kinds if kind != "power.json"}
-        assert set(packed.namelist()) == {"fft64/metrics.json", "fft64/power.json", *folders}
-    table = (tmp_path / "out" / "notes.md").read_text().splitlines()[-3:]
+        assert set(packed.namelist()) == {"fft64/metrics.json", "fft64/power.json", "fft64/LICENSE", *folders}
+        assert packed.read("fft64/LICENSE") == (ROOT / "LICENSE").read_bytes()
+    table = [line for line in (tmp_path / "out" / "notes.md").read_text().splitlines() if line.startswith("|")][2:]
     assert table[0] == "| fft16 | 0.50 | 0.25 | 1.23 | 0.13 | 124.04 | 7.80 |"
     assert table[2] == "| chip | 4.90 | 2.45 | 1.23 | 0.13 |  |  |"
     assert table[1].split()[1] == "fft64"
