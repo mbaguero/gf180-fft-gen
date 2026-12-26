@@ -361,8 +361,12 @@ FP_ASPECT_RATIO: {ASPECT_RATIO} # like a quarter-size wafer.space slot"""
 # With only 40% of its tracks to plan with, it uses Metal4 too. A layer with a 0
 # here gets LibreLane's default, 70% of its tracks.
 GRT_LAYER_ADJUSTMENTS: [0, 0.6, 0, 0, 0] # Metal1 to Metal5"""
+    places, width, height = floorplan(config, lines, macros, fast)
+    # In a tree for fewer than 30 clusters, OpenROAD stops after one level. Its
+    # buffers are then too weak for the long wires of a large block. Smaller
+    # clusters give more of them, but take more area.
+    cluster_diameter = 200 if width * height > 4.5e6 else 260
     if macros:
-        places, width, height = floorplan(config, lines, macros, fast)
         size = f"""\
 # The macros have fixed places, so the layout has a fixed size.
 FP_SIZING: absolute
@@ -473,7 +477,7 @@ CTS_MAX_CAP: 0.4
 CTS_DISTANCE_BETWEEN_BUFFERS: 400
 CTS_CLK_MAX_WIRE_LENGTH: 0 # the limit adds ordinary buffers, which are too weak
 CTS_SINK_CLUSTERING_SIZE: 30
-CTS_SINK_CLUSTERING_MAX_DIAMETER: 260
+CTS_SINK_CLUSTERING_MAX_DIAMETER: {cluster_diameter} # um
 # Smaller leaf buffers load the nets above them less. OpenROAD would also make
 # their clusters smaller, but not with this derating.
 CTS_CLK_BUFFERS:
