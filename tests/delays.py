@@ -5,15 +5,18 @@ some of that, and checks no setup or hold times. So this puts the delays into th
 netlist, as parameters of cell models that it writes itself.
 
 A register, latch or clock gate reports data that changes too close to the edge
-that stores it. What it then holds is unknown, as in the real cell.
+that stores it. What it then holds is unknown, as in the real cell. An SRAM macro
+reports the same for each of its pins, but keeps the data.
 """
 
 import collections
 import re
 import subprocess
 from pathlib import Path
+from typing import NamedTuple
 
 LIBRARY = "gf180mcu_fd_sc_mcu7t5v0"
+SRAM = "gf180mcu_fd_ip_sram"
 IO_DELAY = 0.2  # of a clock period, as in LibreLane's timing rules for the inputs and outputs
 
 CHECK = """\
@@ -53,33 +56,66 @@ endmodule
 """
 
 
-class Memory(collections.namedtuple("Memory", "clock store data logic")):
-    """A cell that stores data: its clock pin, what rises to store the data, the pins with data, and its logic.
+class Cell(NamedTuple):
+    """What a kind of cell does. Its signals in lower case are inside, after the delays of its pins."""
 
-    Names in lower case are signals inside the cell, after the delays of its pins.
-    """
+    ports: list  # (input or output, number of bits or 0 for a single wire, name)
+    logic: str
+    clock: str = ""  # the pin that stores data, if the cell does
+    store: str = ""  # what rises to store it
+    modules: str = ""  # that the logic needs
+
+    def pins(self, way):
+        """Return the names of all input or output pins, like A or A[3]."""
+        return [
+            pin for direction, bits, name in self.ports if direction == way
+            for pin in ([f"{name}[{bit}]" for bit in range(bits)] or [name])
+        ]
+
+    def data(self):
+        """Return the input pins that need setup and hold time."""
+        return [pin for pin in self.pins("input") if self.clock not in ("", pin)]
+
+
+def memory(clock, store, data, logic):
+    return Cell([*(("input", 0, pin) for pin in (clock, *data)), ("output", 0, "Q")], logic, clock, store)
 
 
 MEMORIES = {
-    "dffq": Memory("CLK", "clk", ["D"], """\
+    "dffq": memory("CLK", "clk", ["D"], """\
     reg stored;
     always @(posedge clk) stored <= d;
     always @(violated_d) stored <= 1'bx;
     assign q = stored;
 """),
-    "latq": Memory("E", "~e", ["D"], """\
+    "latq": memory("E", "~e", ["D"], """\
     reg stored;
     always @* if (e) stored = d;
     always @(violated_d) stored = 1'bx;
     assign q = stored;
 """),
-    "icgtp": Memory("CLK", "clk", ["E", "TE"], """\
+    "icgtp": memory("CLK", "clk", ["E", "TE"], """\
     reg stored;
     always @* if (~clk) stored = e | te;
     always @(violated_e or violated_te) stored = 1'bx;
     assign q = clk & stored;
 """),
 }
+
+
+def find_cell(kind, logic):
+    """Return the Cell for a kind of cell. `logic` has models of all but those in MEMORIES, without delays."""
+    known = MEMORIES.get(kind.removeprefix(f"{LIBRARY}__").rpartition("_")[0])
+    if known:
+        return known
+    [plain] = re.findall(rf"^module {kind} *\(.*?^endmodule\n", logic, re.M | re.S)
+    ports = [
+        (way, int(high or -1) + 1, name)
+        for way, high, name in re.findall(r"^ +(input|output) +(?:wire +)?(?:\[(\d+):0\] +)?(\w+)", plain, re.M)
+    ]
+    pins = ", ".join(f".{name}({name.lower()})" for _, _, name in ports)
+    edge = ("CLK", "clk") if kind.startswith(SRAM) else ("", "")
+    return Cell(ports, f"    {kind}_logic u_logic ({pins});\n", *edge, plain.replace(kind, f"{kind}_logic"))
 
 
 def read_sdf(text, pick):
@@ -96,7 +132,7 @@ def read_sdf(text, pick):
         r"\(INSTANCE (?P<cell>\S+)\)"
         r"|\(INTERCONNECT \S+ (?P<to>\S+) \((?P<to_rise>[^)]*)\) \((?P<to_fall>[^)]*)\)"
         r"|\(IOPATH (?P<input>\S+) (?P<output>\S+) \((?P<rise>[^)]*)\) \((?P<fall>[^)]*)\)"
-        r"|\((?P<limit>SETUP|HOLD) \(\w+ (?P<pin>\w+)\) \(\w+ \w+\) \((?P<time>[^)]*)\)",
+        r"|\((?P<limit>SETUP|HOLD) \(\w+ (?P<pin>[^)]+)\) \(\w+ \w+\) \((?P<time>[^)]*)\)",
         text,
     ):
         if match["cell"]:
@@ -133,50 +169,53 @@ def split_paths(paths, pick):
     return inputs, outputs
 
 
-def memory_of(kind):
-    return MEMORIES.get(kind.removeprefix(f"{LIBRARY}__").rpartition("_")[0])
+def identifier(pin):
+    """Return the name of a pin for use in other names: A_3 for A[3]."""
+    return pin.replace("[", "_").rstrip("]")
 
 
-def parameters(kind, cell, wires, paths, limits, pick):
-    """Return the parameters {name: ns} of one cell's model."""
-    memory = memory_of(kind)
-    if memory:
+def parameters(cell, name, wires, paths, limits, pick):
+    """Return the parameters {name: ns} of the model for the cell with this name."""
+    if cell.clock:
         # If the hold time is negative, the cell sees its data that much later than its clock.
-        inputs = {pin: max(0, -limits["HOLD", pin]) for pin in memory.data} | {memory.clock: 0}
-        outputs = {"Q": tuple(map(pick, zip(*paths.values())))}
-        checks = {f"{pin}_SETUP": limits["SETUP", pin] - inputs[pin] for pin in memory.data}
-        checks |= {f"{pin}_HOLD": max(0, limits["HOLD", pin]) for pin in memory.data}
+        inputs = {pin: max(0, -limits["HOLD", pin]) for pin in cell.data()} | {cell.clock: 0}
+        outputs = {
+            output: tuple(map(pick, zip(*(delay for (_, end), delay in paths.items() if end == output))))
+            for output in cell.pins("output")
+        }
+        checks = {f"{identifier(pin)}_SETUP": limits["SETUP", pin] - inputs[pin] for pin in cell.data()}
+        checks |= {f"{identifier(pin)}_HOLD": max(0, limits["HOLD", pin]) for pin in cell.data()}
     else:
         inputs, outputs = split_paths(paths, pick)
         checks = {}
-    delays = {pin: [more + wire for wire in wires.get((cell, pin), (0, 0))] for pin, more in inputs.items()} | outputs
-    return {f"{pin}_{edge}": delay for pin, pair in delays.items() for edge, delay in zip(("RISE", "FALL"), pair)} | checks
+    delays = {pin: [more + wire for wire in wires.get((name, pin), (0, 0))] for pin, more in inputs.items()} | outputs
+    return checks | {
+        f"{identifier(pin)}_{edge}": delay for pin, pair in delays.items() for edge, delay in zip(("RISE", "FALL"), pair)
+    }
 
 
-def model(kind, logic):
-    """Return the model of a kind of cell. `logic` has models without delays of the cells that store nothing."""
-    memory = memory_of(kind)
-    if memory:
-        inputs, outputs, extra = [memory.clock, *memory.data], ["Q"], ""
-        names = [f"{pin}_{limit}" for pin in memory.data for limit in ("SETUP", "HOLD")]
-        body = memory.logic + "".join(
-            f"    wire violated_{pin.lower()};\n"
-            f"    timing_check #({pin}_SETUP, {pin}_HOLD) check_{pin.lower()} ({pin.lower()}, {memory.store}, violated_{pin.lower()});\n"
-            for pin in memory.data
-        )
-    else:
-        [plain] = re.findall(rf"^module {kind}\(.*?^endmodule\n", logic, re.M | re.S)
-        inputs, outputs = (re.findall(rf"^  {way} (\w+);", plain, re.M) for way in ("input", "output"))
-        names, extra = [], plain.replace(kind, f"{kind}_logic")
-        body = f"    {kind}_logic u_logic ({', '.join(f'.{pin}({pin.lower()})' for pin in inputs + outputs)});\n"
-    names += [f"{pin}_{edge}" for pin in inputs + outputs for edge in ("RISE", "FALL")]
-    ports = [f"input wire {pin}" for pin in inputs] + [f"output wire {pin}" for pin in outputs]
-    wires = [f"    wire #({pin}_RISE, {pin}_FALL) {pin.lower()} = {pin};\n" for pin in inputs]
-    wires += [f"    wire {pin.lower()};\n    assign #({pin}_RISE, {pin}_FALL) {pin} = {pin.lower()};\n" for pin in outputs]
+def model(kind, cell):
+    """Return the model of a kind of cell, with its delays as parameters."""
+    names = [f"{identifier(pin)}_{limit}" for pin in cell.data() for limit in ("SETUP", "HOLD")]
+    names += [f"{identifier(pin)}_{edge}" for way in ("input", "output") for pin in cell.pins(way) for edge in ("RISE", "FALL")]
+    ranges = [(way, f"[{bits - 1}:0] " if bits else "", name) for way, bits, name in cell.ports]
+    lines = [f"wire {bits}{name.lower()};" for _, bits, name in ranges]
+    for way in ("input", "output"):
+        for pin in cell.pins(way):
+            ends = (pin.lower(), pin) if way == "input" else (pin, pin.lower())
+            lines.append(f"assign #({identifier(pin)}_RISE, {identifier(pin)}_FALL) {' = '.join(ends)};")
+    for pin in cell.data():
+        name = identifier(pin)
+        lines += [
+            f"wire violated_{name.lower()};",
+            f"timing_check #({name}_SETUP, {name}_HOLD) check_{name.lower()} ({pin.lower()}, {cell.store}, violated_{name.lower()});",
+        ]
+    ports = ", ".join(f"{way} wire {bits}{name}" for way, bits, name in ranges)
+    body = "".join(f"    {line}\n" for line in lines)
     return f"""\
-{extra}
-module {kind} #(parameter {", ".join(f"{name} = 0" for name in names)}) ({", ".join(ports)});
-{"".join(wires)}{body}endmodule
+{cell.modules}
+module {kind} #(parameter {", ".join(f"{name} = 0" for name in names)}) ({ports});
+{body}{cell.logic}endmodule
 """
 
 
@@ -187,24 +226,25 @@ def add_delays(netlist, sdf, logic, pick):
     corner, or `min` for a fast one.
     """
     wires, paths, limits = read_sdf(sdf, pick)
-    kinds, unused = set(), set(paths)
+    cells, unused = {}, set(paths)
 
     def with_delays(match):
         kind, name = match["kind"], match["name"]
         if re.search("__(fill|endcap|antenna)", kind):
             return ""
-        kinds.add(kind)
+        if kind not in cells:
+            cells[kind] = find_cell(kind, logic)
         cell = name.strip().removeprefix("\\")
         if re.search("__tie[hl]$", kind):
             return match[0]
         unused.remove(cell)
-        values = parameters(kind, cell, wires, paths[cell], limits[cell], pick)
+        values = parameters(cells[kind], cell, wires, paths[cell], limits[cell], pick)
         return f"{kind} #({', '.join(f'.{key}({value:.3f})' for key, value in values.items())}) {name} ({match['pins']});"
 
-    text = re.sub(rf"(?P<kind>{LIBRARY}__\w+) (?P<name>\\\S+ |\w+) ?\((?P<pins>[^;]*)\);", with_delays, netlist)
+    text = re.sub(rf"(?P<kind>(?:{LIBRARY}|{SRAM})__\w+) (?P<name>\\\S+ |\w+) ?\((?P<pins>[^;]*)\);", with_delays, netlist)
     if unused:
         raise ValueError(f"the netlist has no cells {sorted(unused)[:5]}")
-    return "\n".join([CHECK, *(model(kind, logic) for kind in sorted(kinds)), text])
+    return "\n".join([CHECK, *(model(*item) for item in sorted(cells.items())), text])
 
 
 def top_level(name, width, period, high):
