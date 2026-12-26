@@ -3,7 +3,8 @@
 Two variables run the last tests on a chip that is put together elsewhere.
 CHIP_FOLDER is the folder that create.py wrote it to. CHIP_NETLIST is its
 finished netlist, which also needs PDK_ROOT, the folder that holds gf180mcuD.
-With a finished FFT, name its netlist too, after a space.
+With a finished FFT, name its netlist too, after a space. ICARUS_13 is the folder
+that holds iverilog and vvp of version 13.
 """
 
 import os
@@ -15,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from chip_spec import CONFIG, MASK, README, signature
+from gf180fft.annotate import main as annotate
 from gf180fft.generate import generate
 from netlist import build, cell_models, run_stream, stream
 from simulation import simulate
@@ -23,6 +25,8 @@ TESTS = Path(__file__).resolve().parent
 CHIP = TESTS.parent / "examples" / "chip"
 RTL = CHIP / "rtl"
 BENCH = TESTS / "chip_bench.v"
+PADS = TESTS / "chip_pads.v"
+DELAYS_BENCH = TESTS / "chip_delays_bench.v"
 TEST_COUNT = 5
 
 # Each entry is (name, file, text in that file, replacement).
@@ -141,8 +145,8 @@ def test_seeded_bug_is_caught(tmp_path, name, module, old, new):
 
 def check_on_board(sources, build_dir):
     """Stream hundreds of frames through the chip's pins, and run its self-test."""
-    assert run_stream([BENCH, *sources], "chip_bench", CONFIG, build_dir / "stream") == 0
-    program = build([BENCH, *sources], "chip_bench", build_dir / "test", "-GTEST=1")
+    assert run_stream([BENCH, PADS, *sources], "chip_bench", CONFIG, build_dir / "stream") == 0
+    program = build([BENCH, PADS, *sources], "chip_bench", build_dir / "test", "-GTEST=1")
     results = stream(program, ["reset"], 20000)
     assert len(results) > 100
     assert set(results) == {(1, signature() >> 16, signature() & MASK)}
@@ -173,3 +177,63 @@ def test_whole_chip(tmp_path):
 def test_finished_netlist(tmp_path):
     netlists = [Path(name).resolve() for name in os.environ["CHIP_NETLIST"].split()]
     check_on_board([cell_models(tmp_path / "cells"), *netlists], tmp_path)
+
+
+def run_benches(netlist, models, tmp_path, *options, icarus="", inputs_change=0, period=25):
+    """Stream frames through the pins of a chip in Icarus, and run its self-test. Return the output of both."""
+    generate(CONFIG, tmp_path / "fft64")
+    testbench = tmp_path / "fft64" / "test" / "fft64_tb.v"
+    text = testbench.read_text()
+    assert text.count("    fft64 u_fft (") == 1
+    testbench.write_text(text.replace("    fft64 u_fft (", "    chip_as_fft u_fft ("))
+    board = tmp_path / "chip_netlist.v"
+    board.write_text(re.sub(r"^module chip_top\b", "module chip_netlist", netlist.read_text(), flags=re.M))
+    outputs = []
+    benches = ("fft64_tb", ["-Pfft64_tb.MARGIN=0.1", testbench]), ("chip_self_test_tb", [])
+    for toplevel, files in benches:
+        subprocess.run(
+            [f"{icarus}iverilog", "-g2005", f"-DINPUTS_CHANGE={inputs_change}", f"-P{toplevel}.PERIOD={period}",
+             *options, "-s", toplevel, "-o", tmp_path / toplevel, BENCH, DELAYS_BENCH, *files, board, *models], check=True,
+        )
+        run = [f"{icarus}vvp", "-n", tmp_path / toplevel]
+        outputs.append(subprocess.run(run, cwd=tmp_path / "fft64", check=True, capture_output=True, text=True).stdout)
+    return outputs
+
+
+SELF_TEST = rf"(Signature {signature():08x}, valid 1, first 1 after \d+ clocks\n){{3}}"
+
+
+def test_benches_for_delays(tmp_path):
+    """Both testbenches pass with the chip's Verilog, which has no delays."""
+    stream_output, self_test_output = run_benches(TESTS / "chip_top.v", [PADS, *write_chip(tmp_path / "design")], tmp_path)
+    assert stream_output.startswith("PASS"), stream_output
+    assert re.fullmatch(SELF_TEST, self_test_output), self_test_output
+
+
+@pytest.mark.skipif("CHIP_NETLIST" not in os.environ, reason="CHIP_NETLIST is not set")
+@pytest.mark.skipif("ICARUS_13" not in os.environ, reason="ICARUS_13 is not set")
+@pytest.mark.parametrize("corner,pick,inputs_change,speed", [
+    ("max_ss_125C_4v50", "max", 10, 1), ("max_ss_125C_4v50", "max", 0, 1), ("min_ff_n40C_5v50", "min", 0, 1),
+    ("max_ss_125C_4v50", "max", 10, 1.5),
+])
+def test_finished_netlist_with_delays(tmp_path, corner, pick, inputs_change, speed):
+    """It works with its real delays, at both limits of the time at which its inputs may change."""
+    netlist, *blocks = (Path(name).resolve() for name in os.environ["CHIP_NETLIST"].split())
+    if blocks:
+        pytest.skip("the finished FFT inside has a simulation of its own")
+    libraries = Path(os.environ["PDK_ROOT"]) / "gf180mcuD" / "libs.ref"
+    cells = libraries / "gf180mcu_fd_sc_mcu7t5v0" / "verilog"
+    timed = tmp_path / "timed"
+    annotate(
+        netlist, netlist.parents[1] / "sdf" / corner / f"chip_top__{corner}.sdf",
+        [cells / "primitives.v", cells / "gf180mcu_fd_sc_mcu7t5v0.v",
+         libraries / "gf180mcu_fd_io" / "verilog" / "gf180mcu_fd_io.v"], timed,
+    )
+    outputs = run_benches(
+        timed / "netlist.v", [timed / "cells.v"], tmp_path, "-gspecify", "-ginterconnect", f"-T{pick}",
+        f'-DDELAYS="{timed / "delays.sdf"}"', icarus=os.environ["ICARUS_13"] + "/", inputs_change=inputs_change,
+        period=25 / speed,
+    )
+    assert not any("SDF" in output for output in outputs), [output[-1000:] for output in outputs]
+    passed = "PASS" in outputs[0], bool(re.fullmatch(SELF_TEST, outputs[1]))
+    assert passed == (speed == 1, speed == 1), [output[-1000:] for output in outputs]

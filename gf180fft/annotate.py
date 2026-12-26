@@ -28,7 +28,8 @@ from pathlib import Path
 
 # An escaped name in an SDF file, such as u_a\.b\[3\], and then perhaps a pin, such as .Z or .A[3]
 PLACE = re.compile(r"((?:\\.|[^\\.])+)((?:\.[\w\[\]]+)?)")
-FILLER = re.compile(r"^ *\w+__(?:fill\w*|endcap|antenna) \\?(\S+) [^;]*;\n", re.M)
+# A cell without pins, or an antenna diode
+FILLER = re.compile(r"^ *(?:\w+__antenna \\?(\S+) +\([^;]*\)|\w+ \\?(\S+) +\(\));\n", re.M)
 LINE = re.compile(
     r'\(CELLTYPE "(?P<kind>\w+)"\)'
     r"|\(INSTANCE (?P<cell>\S+)\)"
@@ -106,6 +107,9 @@ def in_ns(model):
     """
     if re.search(r"^`timescale 1 ?ps", model, re.M):
         model = re.sub(r"#(\w+)", r"#(\1 / 1000.0)", model)
+    if "`delay_mode_path" in model:
+        # Only timing paths count, not the delays of the gates inside. Icarus doesn't know that.
+        model = re.sub(r"#1 ", "", model)
     return "`timescale 1ns / 1ps\n" + re.sub(r"^`timescale.*", "", model, flags=re.M)
 
 
@@ -136,7 +140,7 @@ def write_models(models, cells):
 def main(netlist, sdf, models, output):
     netlist = netlist.read_text()
     names = plain_names(netlist)
-    fillers = {names.get(cell, cell) for cell in FILLER.findall(netlist)}
+    fillers = {names.get(cell, cell) for found in FILLER.findall(netlist) for cell in found if cell}
     wires, cells = read_sdf(sdf.read_text(), names, fillers)
     design = re.search(r'\(DESIGN "(\w+)"\)', sdf.read_text())[1]
     files = {

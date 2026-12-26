@@ -58,6 +58,9 @@ module {name}_tb;
     parameter FOLDER = "test"; // that holds the test data
     parameter PERIOD = {1000 / clock_mhz:g}; // of the clock, in ns
     parameter HIGH   = 0.5; // the part of its period for which the clock is high
+    // The testbench reads the outputs this long before the FFT's clock edge, and
+    // changes the inputs this long after it. The timing constraints promise both.
+    parameter MARGIN = PERIOD / 5.0;
 
     localparam POINTS  = {config.points};
     localparam WIDTH   = {config.width};
@@ -76,10 +79,7 @@ module {name}_tb;
     wire             i_ready, o_valid, o_first;
     wire [WIDTH-1:0] o_re, o_im;
 
-    // The FFT's clock comes a fifth of a period after the one below. That is when
-    // the testbench reads the outputs. It changes the inputs a fifth after the FFT's
-    // clock. So a netlist gets the times that its timing constraints promise.
-    localparam MARGIN = PERIOD / 5.0;
+    // The FFT's clock. The one below is earlier.
     reg fft_clk = 1'b0;
     always @(clk) fft_clk <= #MARGIN clk;
 
