@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Estimate the power of a finished FFT layout.
+"""Estimate the power of a finished FFT layout, and check that its power wires can carry the current.
 
     python3 scripts/power.py FINAL
 
@@ -9,13 +9,21 @@ gf180mcuD. This needs Verilator, and Docker for LibreLane's container.
 
 Verilator runs the finished netlist for a whole frame with a random sample on
 every clock, and then without samples, and records how often each pin of each
-cell switches. OpenSTA turns that into power, with the wires of the layout, for a
+cell switches. OpenROAD turns that into power, with the wires of the layout, for a
 typical chip at 5 V and 25 °C. The simulation has no delays, so it misses
 glitches. The real power is somewhat higher.
+
+A steady current wears out a wire that is too narrow for it, so the foundry limits
+it. OpenROAD finds the current in each wire and via of the block's power grid
+while the FFT is busy. This assumes a chip with power straps on Metal5 across the
+block, and no part of the block farther than REACH from them.
 """
 
 import argparse
+import collections
+import csv
 import json
+import math
 import os
 import re
 import subprocess
@@ -23,6 +31,7 @@ import sys
 import tempfile
 from importlib.metadata import version
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
@@ -31,6 +40,13 @@ from netlist import LIBRARY, build, cell_models  # noqa: E402
 
 SRAM = "gf180mcu_fd_ip_sram"
 CORNER = "tt_025C_5v00"
+SUPPLIES = {"VDD": 5.0, "VSS": 0.0}
+
+REACH = 75  # um along a strap on Metal4, to the nearest one of the same supply on Metal5
+# The foundry's limits at 125 °C, from section 14.2 of its design manual.
+WIRE_LIMIT = 0.67  # mA for each um of width, on Metal1 to Metal4
+CUT_LIMIT = 0.18  # mA for each cut of a via
+HIGHEST_SUPPLY = 1.1  # 5.5 V drives that much more current than 5 V
 
 
 def record(sources, summary, work):
@@ -47,63 +63,146 @@ def record(sources, summary, work):
     subprocess.run([str(program), *map(str, (summary["width"], half_period, warm_up, clocks))], cwd=work, check=True)
 
 
-def read_report(text):
-    """Return the total power in mW from OpenSTA's reports.
+def macro_library(text):
+    """Correct the power in the library of an SRAM macro.
 
-    OpenSTA guesses how often a pin switches if there is no record of it, and the
+    It gives the energy of a whole access to both edges of the clock, so an access
+    would count twice. The macro's datasheet has that number for the whole access.
+    """
+    text, edges = re.subn(
+        r'(fall_power\(\w+\) *\{\s*index_1 *\([^)]*\);\s*values *\(")([^"]*)',
+        lambda match: match[1] + re.sub(r"[\d.]+", "0", match[2]), text,
+    )
+    if edges != 3:  # for writing, for reading, and for neither
+        raise ValueError(f"expected 3 falling edges with power, not {edges}")
+    return text
+
+
+def read_report(text):
+    """Return the total power in mW from OpenROAD's reports.
+
+    OpenROAD guesses how often a pin switches if there is no record of it, and the
     guess can be far off. So nearly every pin must have a record.
     """
     [recorded], [missing] = (re.findall(rf"^{word}\s+(\d+)$", text, re.M) for word in ("vcd", "unannotated"))
     if int(missing) > 0.01 * int(recorded):
-        raise ValueError(f"OpenSTA found records for {recorded} pins and none for {missing}")
-    [total] = re.findall(r"^Total(?:\s+\S+){3}\s+(\S+)", text, re.M)
+        raise ValueError(f"OpenROAD found records for {recorded} pins and none for {missing}")
+    [total] = re.findall(r"^Total(?:\s+[\d.e+-]+){3}\s+([\d.e+-]+)", text, re.M)
     return float(total) * 1000
 
 
+class Grid(NamedTuple):
+    """The power grid of a finished block. Sizes are in um."""
+
+    height: float  # of the block
+    straps: dict  # {supply: x of each of its straps on Metal4}
+    widths: dict  # {layer: width of its narrowest wire}
+    cuts: int  # in the smallest via
+
+
+def read_grid(layout):
+    """Read the power grid from the text of a DEF file."""
+    def section(name):
+        return re.search(rf"^{name}.*?^END {name}", layout, re.M | re.S)[0]
+
+    units = int(re.search(r"^UNITS DISTANCE MICRONS (\d+)", layout, re.M)[1])
+    height = int(re.search(r"^DIEAREA \( 0 0 \) \( \d+ (\d+) \)", layout, re.M)[1]) / units
+    straps, widths, used = {supply: set() for supply in SUPPLIES}, collections.defaultdict(list), set()
+    for net in re.split(r"^\s*- ", section("SPECIALNETS"), flags=re.M)[1:]:
+        used.update(re.findall(r"\) (\w+)", net))
+        for layer, width, x, end in re.findall(r"(Metal\d) (\d+) \+ SHAPE \w+ \( (\d+) \d+ \) \( (\S+) \S+ \)", net):
+            widths[layer].append(int(width) / units)
+            if layer == "Metal4" and end in ("*", x):
+                straps[net.split()[0]].add(int(x) / units)
+    if set(widths) != {"Metal1", "Metal4"}:
+        raise ValueError(f"expected power wires on Metal1 and Metal4, not on {sorted(widths)}")
+    cuts = [
+        int(rows) * int(columns)
+        for name, rows, columns in re.findall(r"^\s*- (\w+)[^;]*\+ ROWCOL (\d+) (\d+)", section("VIAS"), re.M) if name in used
+    ]
+    return Grid(
+        height, {supply: sorted(places) for supply, places in straps.items()},
+        {layer: min(found) for layer, found in widths.items()}, min(cuts),
+    )
+
+
+def feeds(grid, supply):
+    """Return the points where a chip's straps on Metal5 feed the block, as far apart as REACH allows."""
+    rows = math.ceil(grid.height / (2 * REACH))
+    return [(x, (row + 0.5) * grid.height / rows) for x in grid.straps[supply] for row in range(rows)]
+
+
+def loads(grid, currents):
+    """Return {part of the grid: its largest current, as a share of the foundry's limit}.
+
+    `currents` has a row of OpenROAD's report for each piece of a wire or via.
+    """
+    limits = {**{layer: WIRE_LIMIT * width for layer, width in grid.widths.items()}, "vias": CUT_LIMIT * grid.cuts}
+    largest = dict.fromkeys(limits, 0)
+    for row in currents:
+        layers = {row["Node0 Layer"], row["Node1 Layer"]}
+        part = "vias" if len(layers) == 2 else layers.pop()
+        if part in limits:  # there are also short pieces of Metal2 and Metal3 between two vias
+            largest[part] = max(largest[part], 1000 * abs(float(row["Current"])))
+    return {part: HIGHEST_SUPPLY * current / limits[part] for part, current in largest.items()}
+
+
 def in_container(folders):
-    """Return the command that runs OpenSTA in LibreLane's container, where it can see these folders."""
+    """Return the command that runs OpenROAD in LibreLane's container, where it can see these folders."""
     mounts = [word for folder in folders for word in ("-v", f"{folder}:{folder}")]
-    return ["docker", "run", "--rm", *mounts, f"ghcr.io/librelane/librelane:{version('librelane')}", "sta"]
+    return ["docker", "run", "--rm", *mounts, f"ghcr.io/librelane/librelane:{version('librelane')}", "openroad"]
 
 
-def estimate(final, folder, summary, sta=None):
-    """Return {"busy": mW, "idle": mW} for a finished layout of the FFT in `folder`."""
+def estimate(final, folder, summary, openroad=None):
+    """Return ({"busy": mW, "idle": mW}, the result of `loads`) for a finished layout of the FFT in `folder`."""
     top = summary["module"]
     netlist = final / "nl" / f"{top}.nl.v"
     process = Path(os.environ["PDK_ROOT"]).resolve() / "gf180mcuD" / "libs.ref"
-    libraries = [process / LIBRARY / "lib" / f"{LIBRARY}__{CORNER}.lib"]
-    for macro in sorted(set(re.findall(rf"{SRAM}__\w+", netlist.read_text()))):
-        libraries.append(process / SRAM / "lib" / f"{macro}__{CORNER}.lib")
+    grid = read_grid((final / "def" / f"{top}.def").read_text())
 
-    power = {}
     with tempfile.TemporaryDirectory() as work:
         work = Path(work).resolve()
+        libraries = [process / LIBRARY / "lib" / f"{LIBRARY}__{CORNER}.lib"]
+        for macro in sorted(set(re.findall(rf"{SRAM}__\w+", netlist.read_text()))):
+            library = work / f"{macro}.lib"
+            library.write_text(macro_library((process / SRAM / "lib" / f"{macro}__{CORNER}.lib").read_text()))
+            libraries.append(library)
+        analysis = [f"set_pdnsim_net_voltage -net {supply} -voltage {volts}" for supply, volts in SUPPLIES.items()]
+        for supply, volts in SUPPLIES.items():
+            points = "".join(f"{x:.3f},{y:.3f},1.0,{volts}\n" for x, y in feeds(grid, supply))
+            (work / f"{supply}.feeds").write_text(points)
+            analysis.append(
+                f"analyze_power_grid -net {supply} -vsrc {work}/{supply}.feeds -enable_em -em_outfile {work}/{supply}.csv"
+            )
         record([cell_models(work), netlist, *folder.glob("stubs/*.v")], summary, work)
-        for state in ("busy", "idle"):
+
+        power = {}
+        for state, more in (("busy", analysis), ("idle", [])):
             (work / "power.tcl").write_text("\n".join([
                 *(f"read_liberty {library}" for library in libraries),
-                f"read_verilog {netlist}",
-                f"link_design {top}",
+                f"read_db {final}/odb/{top}.odb",
                 f"read_spef {final}/spef/nom/{top}.nom.spef",
                 f"create_clock -period {1000 / summary['clock_mhz']} [get_ports clk]",
                 "set_propagated_clock [all_clocks]",
                 f"read_vcd -scope TOP/{top} {work}/{state}.vcd",
                 "report_activity_annotation",
                 "report_power",
+                *more,
             ]))
-            command = [*(sta or in_container([final, process, work])), "-no_splash", "-exit", str(work / "power.tcl")]
+            command = [*(openroad or in_container([final, process, work])), "-no_splash", "-exit", str(work / "power.tcl")]
             result = subprocess.run(command, stdout=subprocess.PIPE, text=True)
             print(result.stdout, file=sys.stderr)
             result.check_returncode()
             power[state] = read_report(result.stdout)
-    return power
+        rows = [row for supply in SUPPLIES for row in csv.DictReader((work / f"{supply}.csv").read_text().splitlines())]
+    return power, loads(grid, rows)
 
 
-def main(final, sta=None):
+def main(final, openroad=None):
     final = final.resolve()
     folder = final.parents[2]
     summary = json.loads((folder / "summary.json").read_text())
-    power = estimate(final, folder, summary, sta)
+    power, shares = estimate(final, folder, summary, openroad)
     energy = power["busy"] * summary["points"] / summary["clock_mhz"]
     results = {"busy_mw": round(power["busy"], 1), "idle_mw": round(power["idle"], 1), "frame_nj": round(energy)}
     (final / "power.json").write_text(json.dumps(results) + "\n")
@@ -112,11 +211,20 @@ def main(final, sta=None):
 | --- | --- |
 | With a sample on every clock (mW) | {results["busy_mw"]} |
 | Without samples (mW) | {results["idle_mw"]} |
-| Energy for each frame (nJ) | {results["frame_nj"]} |""")
+| Energy for each frame (nJ) | {results["frame_nj"]} |
+
+| Largest current in the power grid | Share of the foundry's limit |
+| --- | --- |
+| Straps on Metal4 | {shares["Metal4"]:.0%} |
+| Rails on Metal1 | {shares["Metal1"]:.0%} |
+| Vias | {shares["vias"]:.0%} |
+
+The power grid is {"too weak." if max(shares.values()) > 1 else "strong enough."}""")
+    return 1 if max(shares.values()) > 1 else 0
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("final", type=Path)
-    parser.add_argument("--sta", nargs=1, help="OpenSTA's program, instead of the one in LibreLane's container")
-    main(**vars(parser.parse_args()))
+    parser.add_argument("--openroad", nargs=1, help="OpenROAD's program, instead of the one in LibreLane's container")
+    sys.exit(main(**vars(parser.parse_args())))

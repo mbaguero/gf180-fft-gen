@@ -203,6 +203,8 @@ This estimates the power of the finished layout for a typical chip at 5 V and 25
 
 Without samples, nearly all registers have their clock stopped, so an FFT takes little power while it waits.
 
+The script also checks the block's own power wires. A steady current slowly wears a wire out, so the foundry limits how much each one may carry. The script finds the largest current in the straps, rails and vias while the FFT is busy, and fails if one is over the limit at 125 °C. This assumes that the chip brings power across the block, as [described below](#as-a-finished-block-in-a-chip).
+
 ### Together with your logic
 
 The [example chip](../examples/chip/README.md) does this. Its core is one layout with an FFT, the logic for the pins and a self-test. Start from a copy of `config.yaml`, `fft64.sdc`, `synthesis.abc` and `clock_gate.v`. Set `DESIGN_NAME` to your top module, add your files to `VERILOG_FILES`, and check `CLOCK_PORT` and `CLOCK_PERIOD`. The other settings were tuned for an FFT alone, so they may not suit your design. With SRAM, also put the FFT's instance name in front of each name under `instances`, as in `u_fft.u_stage0.u_delay`.
@@ -234,10 +236,12 @@ The [example chip](../examples/chip/README.md#with-a-finished-fft) can take the 
 
    Move the block by multiples of 0.56 µm, so that its pins stay on the routing tracks.
 
-2. **Give LibreLane both the timing models and the netlist.** Timing repair uses `lib`, and the last check uses `nl` and `spef`. Without them, LibreLane treats the block as a black box and checks no path to or from it.
+2. **Bring power across the whole block, not only to its ends.** The block's straps on Metal4 are thin and need help from straps on Metal5 above them. No part of the block may be farther than 75 µm from a Metal5 strap for VDD, and none farther than that from one for VSS. Straps for each of them every 75 µm, as in wafer.space's template, always do. With power at its two ends only, the straps of a 64-point FFT would carry about four times the foundry's limit at 125 °C.
 
-3. **Ask for more hold margin than usual.** The timing models are a little off. In the example chip, the last check found up to 0.3 ns less slack than the repair had aimed for. So the chip asks for 0.4 ns (`PL_RESIZER_HOLD_SLACK_MARGIN` and `GRT_RESIZER_HOLD_SLACK_MARGIN`).
+3. **Give LibreLane both the timing models and the netlist.** Timing repair uses `lib`, and the last check uses `nl` and `spef`. Without them, LibreLane treats the block as a black box and checks no path to or from it.
 
-4. **Hide the block's own clock delay if your outputs are late.** The timing models say how late the FFT's registers get the clock, up to 7 ns. LibreLane then holds back the clock of all other registers by about as much, and those in front of the output pins lose that time. The example chip sets this delay to zero in its copy of the models. [`create.py`](../examples/chip/create.py) shows how. The last check uses the netlist, so it still sees the real delay.
+4. **Ask for more hold margin than usual.** The timing models are a little off. In the example chip, the last check found up to 0.3 ns less slack than the repair had aimed for. So the chip asks for 0.4 ns (`PL_RESIZER_HOLD_SLACK_MARGIN` and `GRT_RESIZER_HOLD_SLACK_MARGIN`).
 
-5. **Keep the FFT's signals inside the chip.** At 16 bits it has 71 of them, more than wafer.space's template has pads for. The example chip sends every sample in two halves instead.
+5. **Hide the block's own clock delay if your outputs are late.** The timing models say how late the FFT's registers get the clock, up to 7 ns. LibreLane then holds back the clock of all other registers by about as much, and those in front of the output pins lose that time. The example chip sets this delay to zero in its copy of the models. [`create.py`](../examples/chip/create.py) shows how. The last check uses the netlist, so it still sees the real delay.
+
+6. **Keep the FFT's signals inside the chip.** At 16 bits it has 71 of them, more than wafer.space's template has pads for. The example chip sends every sample in two halves instead.
