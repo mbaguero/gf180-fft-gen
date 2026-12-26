@@ -4,14 +4,24 @@ name: Chip
 # it. Nightly calls this. Start it by hand to try a change.
 on:
   workflow_call:
+    inputs:
+      block:
+        description: Lay out the FFT first, and give the chip the finished block
+        type: boolean
+        default: false
   workflow_dispatch:
+    inputs:
+      block:
+        description: Lay out the FFT first, and give the chip the finished block
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   chip:
-    name: Example chip
+    name: Example chip${{ inputs.block && ' with a finished FFT' || '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 350 # GitHub stops every job after 6 hours
     env:
@@ -28,9 +38,17 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q iverilog verilator
           pip install -r requirements.txt librelane==3.1.0
+      - name: Lay out the FFT
+        if: inputs.block
+        run: |
+          python3 -m gf180fft --points 64 --output build/fft64
+          python3 -m librelane --docker-no-tty --dockerized --pdk-root "$PDK_ROOT" --pdk gf180mcuD --run-tag ci \
+            build/fft64/config.yaml
+          python3 scripts/check_layout.py build/fft64/runs/ci/final/metrics.json
       - name: Put the chip together
-        run: python3 examples/chip/create.py --output build/chip
+        run: python3 examples/chip/create.py --output build/chip ${{ inputs.block && '--block build/fft64/runs/ci/final' || '' }}
       - name: Simulate the whole chip
+        if: ${{ !inputs.block }} # a finished FFT brings only its netlist, which a later step simulates
         run: CHIP_FOLDER=build/chip python3 -m pytest tests/test_chip.py -k whole_chip
       - name: Build the layout
         run: |
@@ -60,7 +78,8 @@ jobs:
           # LibreLane downloads the process files but doesn't link gf180mcuD
           # into PDK_ROOT, so point at the one version it downloaded.
           export PDK_ROOT=$(ls -d "$PDK_ROOT"/ciel/gf180mcu/versions/*)
-          CHIP_NETLIST=$RUN/final/nl/chip_top.nl.v python3 -m pytest tests/test_chip.py -k finished
+          CHIP_NETLIST="$RUN/final/nl/chip_top.nl.v ${{ inputs.block && 'build/chip/fft64/final/nl/fft64.nl.v' || '' }}" \
+            python3 -m pytest tests/test_chip.py -k finished
       - name: Run the precheck
         if: always()
         run: |
@@ -75,7 +94,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: chip-layout
+          name: chip${{ inputs.block && '-block' || '' }}-layout
           retention-days: 14
           path: |
             ${{ env.RUN }}/final/

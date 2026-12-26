@@ -13,6 +13,7 @@ typed in here.
 import argparse
 import json
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -470,30 +471,42 @@ def draw_layout():
 
 
 def draw_area():
-    """How much area each function takes in each of the finished layouts."""
+    """How the area of each finished layout's cells is divided between their functions, and how large it is."""
     designs = tables.fft_layouts()
-    bars, below = 0.38 * len(designs), 0.66
-    axes = plt.figure(figsize=(WIDTH, bars + below)).add_axes((0.19, below / (bars + below), 0.8, 0.99 * bars / (bars + below)))
+    above, bars, below = 0.27, 0.36 * len(designs), 0.52
+    height = above + bars + below
+    figure = plt.figure(figsize=(WIDTH, height))
+    shares, sizes = (
+        figure.add_axes((left, below / height, width, bars / height), ylim=(len(designs) - 0.5, -0.5))
+        for left, width in ((0.19, 0.51), (0.76, 0.16))
+    )
     for place, design in enumerate(designs.values()):
         results, _, kind = read_layout(design["design"])
-        cell = results["site_um"][0] * results["site_um"][1] / 1e6
-        left = 0
+        areas = {function: np.count_nonzero(kind == KINDS.index(function)) for function in FUNCTIONS}
+        total, left = sum(areas.values()), 0
         for function, (_, color) in FUNCTIONS.items():
-            area = np.count_nonzero(kind == KINDS.index(function)) * cell
-            axes.barh(place, area, left=left, height=0.6, color=color, edgecolor="white", linewidth=1)
-            left += area
-        axes.annotate(f"{left:.2f}", (left, place), (4, 0), textcoords="offset points", va="center",
-                      bbox={"pad": 0.5, "facecolor": "white", "edgecolor": "none"})
+            share = 100 * areas[function] / total
+            shares.barh(place, share, left=left, height=0.62, color=color, edgecolor="white", linewidth=1)
+            left += share
+        size = total * results["site_um"][0] * results["site_um"][1] / 1e6
+        sizes.barh(place, size, height=0.62, color="#a8a8a8")
+        sizes.annotate(f"{size:.2f}", (size, place), (3, 0), textcoords="offset points", va="center")
     names = [f"{points} points{variant}".replace(", ", ",\n") for points, variant in designs]
-    axes.set_yticks(range(len(designs)), names, linespacing=1)
-    axes.invert_yaxis()
-    axes.set(xlabel="area of the cells (mm²)", xlim=(0, 1.1 * left))
-    axes.grid(axis="x", color=GRID, linewidth=0.5)
-    axes.set_axisbelow(True)
-    axes.spines[["top", "right", "bottom"]].set_visible(False)
-    axes.tick_params(length=0)
-    add_legend(axes.figure, FUNCTIONS.values())
-    return axes.figure
+    shares.set_yticks(range(len(designs)), names, linespacing=1)
+    shares.set(xlim=(0, 100))
+    shares.set_xticks(range(0, 101, 25), [f"{share}%" for share in range(0, 101, 25)])
+    shares.grid(axis="x", color=GRID, linewidth=0.5)
+    shares.set_axisbelow(True)
+    shares.set_title("share of the cells\N{RIGHT SINGLE QUOTATION MARK} area", fontsize=9, pad=5)
+    sizes.margins(x=0)
+    sizes.set(xticks=[], yticks=[])
+    sizes.set_title("area (mm²)", fontsize=9, pad=5)
+    sizes.axvline(0, color=MUTED, linewidth=0.8)
+    for axes in (shares, sizes):
+        axes.spines[:].set_visible(False)
+        axes.tick_params(length=0)
+    add_legend(figure, FUNCTIONS.values())
+    return figure
 
 
 def draw_checks():
@@ -574,6 +587,19 @@ def chip_signals():
     return signals
 
 
+def show_stages(axes, part, kind, left, top, site, row):
+    """Show the cells of an FFT or a chip by stage. Its upper left corner goes to (left, top), all in um."""
+    colors = np.array([to_rgb(color) for color in ("#7d7d7d", *STAGES.values())])[part]
+    colors[np.isin(kind, (KINDS.index("none"), KINDS.index("clock")))] = to_rgb(EMPTY)
+    height, width = part.shape
+    axes.imshow(colors, extent=(left, left + width * site, top - height * row, top), interpolation="none", aspect="auto", zorder=2)
+    for index, name in enumerate(STAGES, 1):
+        if (part == index).any():
+            y, x = densest(part == index)
+            axes.text(left + x * site, top - y * row, name, ha="center", va="center", fontweight="bold", zorder=3,
+                      bbox={"boxstyle": "round,pad=0.2", "facecolor": "white", "edgecolor": "none"})
+
+
 def draw_chip():
     """The example chip: what its pads are for, and where the stages of its FFT lie."""
     results, part, kind = read_layout("chip")
@@ -619,15 +645,8 @@ def draw_chip():
             align = {"left": "right", "right": "left"}.get(side, "center")
             label(axes, *point(middle, 0.25 if align == "center" else 0.22), text, ha=align)
 
-    colors = np.array([to_rgb(color) for color in ("#7d7d7d", *STAGES.values())])[part]
-    colors[np.isin(kind, (KINDS.index("none"), KINDS.index("clock")))] = to_rgb(EMPTY)
-    left, bottom, right, top = results["core_um"]
-    axes.imshow(colors, extent=(left, right, bottom, top), interpolation="none", aspect="auto", zorder=2)
-    site, row = results["site_um"]
-    for index, name in enumerate(STAGES, 1):
-        y, x = densest(part == index)
-        axes.text(left + x * site, top - y * row, name, ha="center", va="center", fontweight="bold", zorder=3,
-                  bbox={"boxstyle": "round,pad=0.2", "facecolor": "white", "edgecolor": "none"})
+    left, _, _, top = results["core_um"]
+    show_stages(axes, part, kind, left, top, *results["site_um"])
 
     axes.plot((0, 500), (-0.48 * inch, -0.48 * inch), color=INK, linewidth=1.5, solid_capstyle="butt")
     label(axes, 500 + 0.08 * inch, -0.48 * inch, "500 µm", ha="left")
@@ -635,6 +654,42 @@ def draw_chip():
         axes.add_patch(Rectangle(
             (x * inch, -0.535 * inch), 0.11 * inch, 0.11 * inch, facecolor=uses[use], edgecolor=MUTED, linewidth=0.6))
         label(axes, (x + 0.17) * inch, -0.48 * inch, use, ha="left")
+    return figure
+
+
+def draw_chip_cores():
+    """The core of the example chip, with the FFT as logic and as a finished block."""
+    chips = [read_layout(name) for name in ("chip", "chip-block")]
+    left, bottom, right, top = chips[0][0]["core_um"]
+    inch = (right - left) / 2.1  # um in an inch of the figure
+    above, below = 0.24, 0.3
+    height = (top - bottom) / inch + above + below
+    figure = plt.figure(figsize=(WIDTH, height))
+    panels = [
+        figure.add_axes((x / WIDTH, below / height, 2.1 / WIDTH, 1 - (above + below) / height), xlim=(left, right), ylim=(bottom, top))
+        for x in (0.2, 2.7)
+    ]
+    for axes, title, (results, part, kind) in zip(panels, ("(a) As logic", "(b) As a finished block"), chips):
+        axes.set_title(title, loc="left", fontsize=9, fontweight="bold", pad=4)
+        axes.axis("off")
+        axes.autoscale(False)
+        show_stages(axes, part, kind, left, top, *results["site_um"])
+
+    # create.py puts the block into the middle of the core's lower edge.
+    create = runpy.run_path(str(HERE.parent.parent / "examples" / "chip" / "create.py"))
+    results, part, kind = read_layout("fft64")
+    wide, high = results["block_um"]
+    site, row = results["site_um"]
+    first, lower, last = create["CORE"]
+    x, y = (create["TRACKS"] * round(place / create["TRACKS"]) for place in ((first + last - wide) / 2, lower + 40))
+    edge = (wide - part.shape[1] * site) / 2, (high - part.shape[0] * row) / 2
+    show_stages(panels[1], part, kind, x + edge[0], y + high - edge[1], site, row)
+    panels[1].add_patch(Rectangle((x, y), wide, high, fill=False, edgecolor=INK, linewidth=0.8, zorder=2))
+
+    panels[0].plot((left, left + 500), (bottom - 0.16 * inch,) * 2, color=INK, linewidth=1.5, clip_on=False, solid_capstyle="butt")
+    label(panels[0], left + 500 + 0.08 * inch, bottom - 0.16 * inch, "500 µm", ha="left")
+    panels[1].add_patch(Rectangle((left, bottom - 0.215 * inch), 0.11 * inch, 0.11 * inch, facecolor="#7d7d7d", clip_on=False))
+    label(panels[1], left + 0.17 * inch, bottom - 0.16 * inch, "cells of no stage", ha="left")
     return figure
 
 
@@ -651,6 +706,7 @@ FIGURES = {
     "area": draw_area,
     "progress": draw_progress,
     "chip": draw_chip,
+    "chip-cores": draw_chip_cores,
 }
 
 

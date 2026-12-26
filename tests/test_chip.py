@@ -3,6 +3,7 @@
 Two variables run the last tests on a chip that is put together elsewhere.
 CHIP_FOLDER is the folder that create.py wrote it to. CHIP_NETLIST is its
 finished netlist, which also needs PDK_ROOT, the folder that holds gf180mcuD.
+With a finished FFT, name its netlist too, after a space.
 """
 
 import os
@@ -74,6 +75,52 @@ def test_chip_takes_only_the_shared_settings(tmp_path):
     }
 
 
+CLOCK_PIN = """\
+    pin("clk") {
+      timing() {
+        timing_type : min_clock_tree_path;
+        cell_rise(scalar) {
+          values("5.02619");
+        }
+        cell_fall(scalar) {
+          values("4.90721");
+        }
+      }
+      timing() {
+        timing_type : max_clock_tree_path;
+        cell_rise(scalar) {
+          values("6.94908");
+        }
+        cell_fall(scalar) {
+          values("7.08962");
+        }
+      }
+    }
+    pin("i_ready") {
+      timing() {
+        timing_type : rising_edge;
+        cell_rise(scalar) {
+          values("10.39634");
+        }
+      }
+    }
+"""
+
+
+def test_finished_fft_hides_only_its_clock_delay(tmp_path):
+    hide_clock_delay = runpy.run_path(str(CHIP / "create.py"))["hide_clock_delay"]
+    model = tmp_path / "fft64.lib"
+    model.write_text(CLOCK_PIN)
+    hide_clock_delay(model)
+    values = re.findall(r'values\("(.*)"\)', model.read_text())
+    assert values == ["0", "0", "0", "0", "10.39634"]
+    assert re.sub(r'".*"', "", model.read_text()) == re.sub(r'".*"', "", CLOCK_PIN)
+
+    model.write_text(CLOCK_PIN.replace("min_clock_tree_path", "rising_edge"))
+    with pytest.raises(ValueError, match="clock delay"):
+        hide_clock_delay(model)
+
+
 def test_pins(tmp_path):
     files = write_chip(tmp_path / "design")
     assert simulate(files, "chip_core", "chip_cocotb", tmp_path / "build") == (TEST_COUNT, 0)
@@ -123,4 +170,5 @@ def test_whole_chip(tmp_path):
 
 @pytest.mark.skipif("CHIP_NETLIST" not in os.environ, reason="CHIP_NETLIST is not set")
 def test_finished_netlist(tmp_path):
-    check_on_board([cell_models(tmp_path / "cells"), Path(os.environ["CHIP_NETLIST"]).resolve()], tmp_path)
+    netlists = [Path(name).resolve() for name in os.environ["CHIP_NETLIST"].split()]
+    check_on_board([cell_models(tmp_path / "cells"), *netlists], tmp_path)

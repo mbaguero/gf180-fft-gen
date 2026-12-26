@@ -233,7 +233,7 @@ def fetch(job):
     results = [json.loads(text) for kind, text in lines if kind == "json"]
     if not results:
         raise SystemExit(f"job {job} printed no figure data")
-    name = about["name"].split()[-1]
+    name = "chip-block" if about["name"].endswith("chip with a finished FFT") else about["name"].split()[-1]
     source = {"job": about["html_url"], "commit": about["head_sha"], "finished": about["completed_at"]}
     DATA.mkdir(exist_ok=True)
     (DATA / f"{name}.json").write_text(json.dumps({"design": name, **source, **results[0]}, indent=2) + "\n")

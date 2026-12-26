@@ -60,3 +60,9 @@ jobs:
   chip:
     name: Chip
     uses: ./.github/workflows/chip.yml
+
+  chip-block:
+    name: Chip
+    uses: ./.github/workflows/chip.yml
+    with:
+      block: true
