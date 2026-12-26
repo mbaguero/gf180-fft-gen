@@ -1,7 +1,7 @@
 // What `gf180fft_rotator` must do, written so that a solver can prove it.
 //
 // The solver chooses every input and the state at power-up. It must show that
-// the four `*_ok` outputs are never low. They look only at the rotator's ports:
+// the three `*_ok` outputs are never low. They look only at the rotator's ports:
 //
 // - `offers_ok`: a result is offered only while a sample is inside. The rotator
 //   never invents or repeats one.
@@ -12,58 +12,38 @@
 //   factor, rounded half to even and saturated. Results come out in the order of
 //   the samples. `mark` picks the sample to follow. The solver may raise it at
 //   any time, so this holds for every sample.
-// - `index_ok`: `o_index` is one ahead of the number of samples since the last
-//   reset.
 //
-// The solver also chooses the table of factors, except for the first one, which
-// is 1.0. Nothing is promised before the first reset, nor for a factor that is
-// much longer than 1.
+// Nothing is promised before the first reset, nor for a factor that is much
+// longer than 1.
 `default_nettype none
 
 module rotator_proof #(
     parameter WIDTH         = 3,
-    parameter TWIDDLE_WIDTH = 4,
-    parameter INDEX_WIDTH   = 2,
-    parameter TABLE         = TWIDDLE_WIDTH << INDEX_WIDTH
+    parameter TWIDDLE_WIDTH = 4
 ) (
     input  wire                     clk,
     input  wire                     rst,
     input  wire                     i_valid,
     input  wire [WIDTH-1:0]         i_re,
     input  wire [WIDTH-1:0]         i_im,
-    input  wire [TABLE-1:0]         i_table_re,
-    input  wire [TABLE-1:0]         i_table_im,
+    input  wire [TWIDDLE_WIDTH-1:0] i_w_re,
+    input  wire [TWIDDLE_WIDTH-1:0] i_w_im,
     input  wire                     o_ready,
     input  wire                     mark,
     output wire                     offers_ok,
     output wire                     arrives_ok,
-    output wire                     value_ok,
-    output wire                     index_ok
+    output wire                     value_ok
 );
 
     localparam FRACTION = TWIDDLE_WIDTH - 2;
     localparam EXACT    = WIDTH + TWIDDLE_WIDTH + 1;
 
-    wire                   i_ready, o_valid;
-    wire [INDEX_WIDTH-1:0] o_index;
-    wire [WIDTH-1:0]       o_re, o_im;
-
-    // Any table, picked in the first clock.
-    localparam [TWIDDLE_WIDTH-1:0] ONE = 1 << FRACTION;
-    reg                loaded = 1'b0;
-    reg  [TABLE-1:0]   table_re, table_im;
-    always @(posedge clk) begin
-        loaded <= 1'b1;
-        if (~loaded) begin
-            table_re <= {i_table_re[TABLE-1:TWIDDLE_WIDTH], ONE};
-            table_im <= {i_table_im[TABLE-1:TWIDDLE_WIDTH], {TWIDDLE_WIDTH{1'b0}}};
-        end
-    end
+    wire             i_ready, o_valid;
+    wire [WIDTH-1:0] o_re, o_im;
 
     gf180fft_rotator #(
         .WIDTH        (WIDTH),
-        .TWIDDLE_WIDTH(TWIDDLE_WIDTH),
-        .INDEX_WIDTH  (INDEX_WIDTH)
+        .TWIDDLE_WIDTH(TWIDDLE_WIDTH)
     ) u_rotator (
         .clk    (clk),
         .rst    (rst),
@@ -71,23 +51,18 @@ module rotator_proof #(
         .i_ready(i_ready),
         .i_re   (i_re),
         .i_im   (i_im),
-        .o_index(o_index),
-        .i_w_re (table_re[o_index*TWIDDLE_WIDTH +: TWIDDLE_WIDTH]),
-        .i_w_im (table_im[o_index*TWIDDLE_WIDTH +: TWIDDLE_WIDTH]),
+        .i_w_re (i_w_re),
+        .i_w_im (i_w_im),
         .o_valid(o_valid),
         .o_ready(o_ready),
         .o_re   (o_re),
         .o_im   (o_im)
     );
 
-    reg  [INDEX_WIDTH-1:0]   count; // samples since the last reset
-    wire [TWIDDLE_WIDTH-1:0] w_re = table_re[count*TWIDDLE_WIDTH +: TWIDDLE_WIDTH];
-    wire [TWIDDLE_WIDTH-1:0] w_im = table_im[count*TWIDDLE_WIDTH +: TWIDDLE_WIDTH];
-
     // The exact products, and the definition of rounding: take the integer below,
     // and add one if the rest is over a half, or is a half and the integer is odd.
-    wire signed [EXACT-1:0] exact_re = $signed(i_re) * $signed(w_re) - $signed(i_im) * $signed(w_im);
-    wire signed [EXACT-1:0] exact_im = $signed(i_re) * $signed(w_im) + $signed(i_im) * $signed(w_re);
+    wire signed [EXACT-1:0] exact_re = $signed(i_re) * $signed(i_w_re) - $signed(i_im) * $signed(i_w_im);
+    wire signed [EXACT-1:0] exact_im = $signed(i_re) * $signed(i_w_im) + $signed(i_im) * $signed(i_w_re);
 
     function [WIDTH-1:0] result(input signed [EXACT-1:0] exact);
         reg signed [EXACT-1:0] below;
@@ -105,8 +80,8 @@ module rotator_proof #(
     // The rotator needs a factor whose parts add up to less than 2, whatever their
     // signs. They do for every factor of length 1.
     localparam signed [TWIDDLE_WIDTH:0] TWO = 1 << (TWIDDLE_WIDTH - 1);
-    wire signed [TWIDDLE_WIDTH:0] w_sum  = $signed(w_im) + $signed(w_re);
-    wire signed [TWIDDLE_WIDTH:0] w_diff = $signed(w_im) - $signed(w_re);
+    wire signed [TWIDDLE_WIDTH:0] w_sum  = $signed(i_w_im) + $signed(i_w_re);
+    wire signed [TWIDDLE_WIDTH:0] w_diff = $signed(i_w_im) - $signed(i_w_re);
     wire fits = w_sum < TWO && w_sum > -TWO && w_diff < TWO && w_diff > -TWO;
 
     wire             accept  = i_valid & i_ready;
@@ -124,10 +99,8 @@ module rotator_proof #(
             started   <= 1'b1;
             held      <= 4'd0;
             following <= 1'b0;
-            count     <= {INDEX_WIDTH{1'b0}};
         end else begin
-            held  <= held + {3'd0, accept} - {3'd0, deliver};
-            count <= count + {{(INDEX_WIDTH - 1){1'b0}}, accept};
+            held <= held + {3'd0, accept} - {3'd0, deliver};
             if (following) begin
                 if (deliver) ahead <= ahead - 4'd1;
                 if (deliver && ahead == 4'd0) following <= 1'b0;
@@ -145,7 +118,6 @@ module rotator_proof #(
     assign offers_ok  = ~started | ~o_valid | (held != 4'd0);
     assign arrives_ok = ~started | ~following | (moves < 3'd5) | (o_valid && ahead == 4'd0);
     assign value_ok   = ~started | ~following | ~o_valid | (ahead != 4'd0) | (o_re == want_re && o_im == want_im);
-    assign index_ok   = ~started | (o_index == count + {{(INDEX_WIDTH - 1){1'b0}}, 1'b1});
 
 endmodule
 

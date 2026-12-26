@@ -193,19 +193,21 @@ async def random_frames_with_stalls(dut):
 
 @cocotb.test()
 async def random_frames_with_gaps_and_stalls(dut):
-    """Both sides pause in bursts, so the buffer runs full and empty."""
+    """Both sides pause in bursts. In long ones the buffers run full and empty, and short ones meet inside a stage."""
     rng = random.Random(SEED + 5)
 
-    def bursts():
+    def bursts(longest):
         paused = False
         while True:
             paused = not paused
-            for _ in range(rng.randint(1, 60)):
+            for _ in range(rng.randint(1, longest)):
                 yield paused
 
-    gaps, stalls = bursts(), bursts()
     await start(dut)
-    await check(dut, [random_frame(rng) for _ in range(6)], lambda: next(gaps), lambda: next(stalls))
+    for longest in (60, 6):
+        gaps, stalls = bursts(longest), bursts(longest)
+        await reset(dut)
+        await check(dut, [random_frame(rng) for _ in range(6)], lambda: next(gaps), lambda: next(stalls))
 
 
 @cocotb.test()

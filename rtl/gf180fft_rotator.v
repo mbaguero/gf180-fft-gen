@@ -1,9 +1,7 @@
-// Complex multiplier that applies a repeating table of twiddle factors.
+// Complex multiplier that turns each sample by the twiddle factor beside it.
 //
-// The table lives outside this module and starts with 1.0. `o_index` selects the
-// factor for the sample after the one on the inputs, and the table must answer in
-// the same clock. Factors have length 1 and two integer bits, so 1.0 is exact.
-// Results are rounded half to even and saturated. Latency is six clocks.
+// Factors have length 1 and two integer bits, so 1.0 is exact. Results are
+// rounded half to even and saturated. Latency is six clocks.
 //
 // The two results share a product, so three multipliers do the work of four:
 //
@@ -18,8 +16,7 @@
 
 module gf180fft_rotator #(
     parameter WIDTH         = 16,
-    parameter TWIDDLE_WIDTH = 16,
-    parameter INDEX_WIDTH   = 6
+    parameter TWIDDLE_WIDTH = 16
 ) (
     input  wire                     clk,
     input  wire                     rst,
@@ -27,7 +24,6 @@ module gf180fft_rotator #(
     output wire                     i_ready,
     input  wire [WIDTH-1:0]         i_re,
     input  wire [WIDTH-1:0]         i_im,
-    output reg  [INDEX_WIDTH-1:0]   o_index,
     input  wire [TWIDDLE_WIDTH-1:0] i_w_re,
     input  wire [TWIDDLE_WIDTH-1:0] i_w_im,
     output reg                      o_valid,
@@ -68,15 +64,12 @@ module gf180fft_rotator #(
     assign i_ready = clamp_ready;
     wire   unused  = &{1'b0, product_ready, shared[PRODUCT:TOP+1], im_part[PRODUCT-1:TOP+1], re_part[PRODUCT-1:TOP+1]};
 
-    // The factor for the sample on the inputs. It was looked up while the sample
-    // before it was there, so a large table has a whole clock to answer.
-    reg  [TWIDDLE_WIDTH-1:0] w_re, w_im;
     wire [WIDTH:0]           i_sum  = {i_re[WIDTH-1], i_re} + {i_im[WIDTH-1], i_im};
-    wire [TWIDDLE_WIDTH-1:0] w_sum  = w_im + w_re;
-    wire [TWIDDLE_WIDTH-1:0] w_diff = w_im - w_re;
+    wire [TWIDDLE_WIDTH-1:0] w_sum  = i_w_im + i_w_re;
+    wire [TWIDDLE_WIDTH-1:0] w_diff = i_w_im - i_w_re;
 
     gf180fft_mul #(.A_WIDTH(WIDTH + 1), .B_WIDTH(TWIDDLE_WIDTH)) u_shared (
-        .clk(clk), .rst(rst), .i_valid(take), .i_a(i_sum), .i_b(w_re), .o_valid(product_valid[0]),
+        .clk(clk), .rst(rst), .i_valid(take), .i_a(i_sum), .i_b(i_w_re), .o_valid(product_valid[0]),
         .i_ready(product_ready[0]), .o_ready(sum_ready), .o_p(shared));
     gf180fft_mul #(.A_WIDTH(WIDTH), .B_WIDTH(TWIDDLE_WIDTH)) u_im_part (
         .clk(clk), .rst(rst), .i_valid(take), .i_a(i_im), .i_b(w_sum), .o_valid(product_valid[1]),
@@ -96,17 +89,9 @@ module gf180fft_rotator #(
 
     always @(posedge clk) begin
         if (rst) begin
-            o_index   <= {{(INDEX_WIDTH - 1){1'b0}}, 1'b1};
-            w_re      <= {2'b01, {FRACTION{1'b0}}};
-            w_im      <= {TWIDDLE_WIDTH{1'b0}};
             sum_valid <= 1'b0;
             o_valid   <= 1'b0;
         end else begin
-            if (take) begin
-                o_index <= o_index + {{(INDEX_WIDTH - 1){1'b0}}, 1'b1};
-                w_re    <= i_w_re;
-                w_im    <= i_w_im;
-            end
             if (sum_ready)   sum_valid <= &product_valid;
             if (clamp_ready) o_valid   <= sum_valid;
         end
