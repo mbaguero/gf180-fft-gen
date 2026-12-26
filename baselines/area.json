@@ -4,7 +4,7 @@
   "fft32": {"design__die__area": 765069, "design__instance__area__stdcell": 508386},
   "fft64": {"design__die__area": 934716, "design__instance__area__stdcell": 635291},
   "fft64-natural": {"design__die__area": 1125050, "design__instance__area__stdcell": 769062},
-  "fft64-24bit": {"design__die__area": 1656520, "design__instance__area__stdcell": 1155900},
+  "fft64-24bit": {"design__die__area": 1801340, "design__instance__area__stdcell": 1224740},
   "fft64-flipflops": {"design__die__area": 1087100, "design__instance__area__stdcell": 649424},
   "fft128": {"design__die__area": 1388680, "design__instance__area__stdcell": 933397},
   "fft256": {"design__die__area": 1813680, "design__instance__area__stdcell": 1225100},

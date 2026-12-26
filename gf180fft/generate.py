@@ -87,13 +87,13 @@ def delay_lines(config, sram="auto", latches="auto"):
     ]
 
 
-def cost(config, stage_lines, reorder_lines):
+def cost(config, stage_lines, reorder_lines, fast):
     """Estimate the area, and count the multipliers and delay lines.
 
     The counts leave out the twiddle tables and other registers.
     """
     macros = macro_instances(stage_lines + reorder_lines)
-    _, width, height = floorplan(config, stage_lines + reorder_lines, macros)
+    _, width, height = floorplan(config, stage_lines + reorder_lines, macros, fast)
     return {
         "estimated_area_mm2": round(width * height / 1e6, 2),
         "complex_multipliers": sum(stage[0] == "rotator" for stage in plan_stages(config.points)),
@@ -308,7 +308,7 @@ def needs_fast_logic(config, clock_mhz):
     return clock_mhz > (35 if wide else 50)
 
 
-def synthesis_script(clock_mhz, fast=False):
+def synthesis_script(clock_mhz, fast):
     """Return the commands that turn logic into gates. ABC runs them, the last step of synthesis.
 
     They are those of LibreLane's strategy "AREA 2", with two changes. That one aims
@@ -316,7 +316,7 @@ def synthesis_script(clock_mhz, fast=False):
     puts a chain of buffers behind the gate, which takes longer than a tree of them.
 
     With `fast`, they look for short paths first and save area where there is time
-    left. The logic takes about 7% more area, and its slowest path is about a fifth
+    left. The logic takes about a tenth more area, and its slowest path is about a fifth
     shorter.
     """
     time = f"{SYNTHESIS_SHARE * 1e6 / clock_mhz:.0f}"  # ps
@@ -349,7 +349,7 @@ stime -p
 """
 
 
-def layout_config(config, clock_mhz, modules, lines, macros, latches):
+def layout_config(config, clock_mhz, modules, lines, macros, latches, fast):
     name = module_name(config)
     size = f"""\
 FP_CORE_UTIL: {100 * utilization(lines):g}
@@ -362,7 +362,7 @@ FP_ASPECT_RATIO: {ASPECT_RATIO} # like a quarter-size wafer.space slot"""
 # here gets LibreLane's default, 70% of its tracks.
 GRT_LAYER_ADJUSTMENTS: [0, 0.6, 0, 0, 0] # Metal1 to Metal5"""
     if macros:
-        places, width, height = floorplan(config, lines, macros)
+        places, width, height = floorplan(config, lines, macros, fast)
         size = f"""\
 # The macros have fixed places, so the layout has a fixed size.
 FP_SIZING: absolute
@@ -550,6 +550,7 @@ def generate(config: Config, output, clock_mhz=40.0, sram="auto", latches="auto"
     lines = stage_lines + reorder_lines
     macros = macro_instances(lines)
     has_latches = any(line.storage == "latches" for line in lines)
+    fast = needs_fast_logic(config, clock_mhz)
     generated = generated_modules(config, stage_lines, reorder_lines, latches)
     for module, text in generated.items():
         (rtl / f"{module}.v").write_text(text)
@@ -564,9 +565,9 @@ def generate(config: Config, output, clock_mhz=40.0, sram="auto", latches="auto"
     for module in library:
         shutil.copy(RTL / f"{module}.v", rtl)
     modules = [*generated, *library]
-    (output / "config.yaml").write_text(layout_config(config, clock_mhz, modules, lines, macros, has_latches))
+    (output / "config.yaml").write_text(layout_config(config, clock_mhz, modules, lines, macros, has_latches, fast))
     (output / f"{name}.sdc").write_text(CONSTRAINTS + (LATCH_CONSTRAINTS if has_latches else ""))
-    (output / "synthesis.abc").write_text(synthesis_script(clock_mhz, needs_fast_logic(config, clock_mhz)))
+    (output / "synthesis.abc").write_text(synthesis_script(clock_mhz, fast))
     if has_latches:
         (output / "clock_gate.v").write_text(CLOCK_GATE)
     (output / "test").mkdir()
@@ -584,7 +585,7 @@ def generate(config: Config, output, clock_mhz=40.0, sram="auto", latches="auto"
         "scaling": f"1/{config.points}",
         "snr_db": round(signal_to_noise_db(config), 1),
         "latency_clocks": latency(config),
-        **cost(config, stage_lines, reorder_lines),
+        **cost(config, stage_lines, reorder_lines, fast),
         "clock_mhz": clock_mhz,
     }
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
