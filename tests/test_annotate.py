@@ -13,7 +13,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from gf180fft.annotate import main, plain_names, read_sdf, write_models
+from gf180fft.annotate import bus_bits, insert, main, plain_names, read_sdf, write_models
 
 CELLS = "gf180mcu_fd_sc_mcu7t5v0"
 SRAM = "gf180mcu_fd_ip_sram__sram64x8m8wm1"
@@ -182,7 +182,7 @@ def test_plain_names():
 
 
 def test_read_sdf():
-    wires, cells = read_sdf(SDF, plain_names(NETLIST), {"ANTENNA_u_a_u_b_3__A1"})
+    wires, cells = read_sdf(SDF, plain_names(NETLIST), {}, {"ANTENNA_u_a_u_b_3__A1"})
     assert [(start, end) for start, end, _ in wires] == [
         ("d[0]", "u_a_u_b_3__.A1"), ("u_a_u_b_3__.Z", "u_a_u_b_3_.D"), ("clk", "u_a_u_b_3_.CLK"),
         ("clk", "u_mem_u_sram.CLK"), ("u_a_u_b_3__.Z", "u_mem_u_sram.A[3]"),
@@ -196,11 +196,70 @@ def test_read_sdf():
     assert cells["u_a_u_b_3_"][1] == {("CLK", "Q"): ([3, 3, 3], [4, 4, 4])}
     assert list(cells["u_mem_u_sram"][1]) == [("CLK", "Q")]
     with pytest.raises(ValueError, match="ns"):
-        read_sdf(SDF.replace("1ns", "1ps"), {}, set())
+        read_sdf(SDF.replace("1ns", "1ps"), {}, {}, set())
+
+
+def test_bus_bits():
+    assert bus_bits("a, b[7:6], 2'b01, 4'ha, c[0]") == [
+        "a", "b[7]", "b[6]", "1'b0", "1'b1", "1'b1", "1'b0", "1'b1", "1'b0", "c[0]",
+    ]
+
+
+def test_insert():
+    chip = """\
+module chip (d, q);
+ input [1:0] d;
+ output q;
+ wire u_a_x;
+ pair u_a (.d({d[0],
+    u_a_x}),
+    .q(q),
+    .spare());
+ pair u_b (.d({1'b0, d[1]}), .q(u_a_x));
+endmodule
+"""
+    block = """\
+module pair (d,
+    q,
+    spare);
+ input [1:0] d;
+ output q;
+ output spare;
+
+ wire x;
+ nand x_1 (.A(d[1]),
+    .B(d[0]),
+    .Z(x));
+ inv x_2 (.A(x), .B(1'b1), .Z(q));
+ inv x_3 (.A(d[0]), .Z(spare));
+endmodule
+"""
+    netlist, prefixes = insert(chip, block)
+    assert prefixes == {"u_a": "u_a__", "u_b": "u_b_"}
+    ports = " wire [1:0] {0}d;\n wire {0}q;\n wire {0}spare;\n\n wire {0}x;\n"
+    assert netlist == f"""\
+module chip (d, q);
+ input [1:0] d;
+ output q;
+ wire u_a_x;
+{ports.format("u_a__")}\
+ nand u_a__x_1 (.A(d[0]),
+    .B(u_a_x),
+    .Z(u_a__x));
+ inv u_a__x_2 (.A(u_a__x), .B(1'b1), .Z(q));
+ inv u_a__x_3 (.A(u_a_x), .Z(u_a__spare));
+{ports.format("u_b_")}\
+ nand u_b_x_1 (.A(1'b0),
+    .B(d[1]),
+    .Z(u_b_x));
+ inv u_b_x_2 (.A(u_b_x), .B(1'b1), .Z(u_a_x));
+ inv u_b_x_3 (.A(d[1]), .Z(u_b_spare));
+endmodule
+"""
 
 
 def test_every_cell_needs_a_model():
-    _, cells = read_sdf(SDF, plain_names(NETLIST), set())
+    _, cells = read_sdf(SDF, plain_names(NETLIST), {}, set())
     with pytest.raises(ValueError, match=f"for {SRAM}$"):
         write_models([MODELS], cells)
 
@@ -276,6 +335,96 @@ def test_delays_are_exact(tmp_path, pick, xor_falls, xor_rises):
         ("606.270", "0 0 a5 0 00"),  # one bit of the output goes to two cells
         ("606.370", "0 0 a5 1 00"),
     ]
+
+
+CHIP_BLOCK = f"""\
+module pair (d,
+    z);
+ input [1:0] d;
+ output z;
+
+ wire \\u_x.z ;
+ {CELLS}__xor2_1 \\u_x.first[0]  (.A1(d[1]),
+    .A2(d[0]),
+    .Z(\\u_x.z ));
+ {CELLS}__xor2_1 last (.A1(\\u_x.z ),
+    .A2(1'b0),
+    .Z(z));
+ {CELLS}__antenna ANTENNA_last (.I(d[1]));
+endmodule
+"""
+CHIP = f"""\
+module chip (d, z);
+ input [1:0] d;
+ output z;
+ wire \\u_a.z ;
+ pair \\u_a.u_pair  (.z(\\u_a.z ),
+    .d({{d[1],
+    d[0]}}));
+ {CELLS}__xor2_1 last (.A1(\\u_a.z ),
+    .A2(1'b0),
+    .Z(z));
+endmodule
+"""
+CHIP_SDF = f"""\
+(DELAYFILE
+ (SDFVERSION "3.0")
+ (DESIGN "chip")
+ (DIVIDER .)
+ (TIMESCALE 1ns)
+ (CELL
+  (CELLTYPE "chip")
+  (INSTANCE)
+  (DELAY
+   (ABSOLUTE
+    (INTERCONNECT d[1] u_a\\.u_pair.u_x\\.first\\[0\\].A1 (0.100:0.100:0.100) (0.200:0.200:0.200))
+    (INTERCONNECT d[1] u_a\\.u_pair.ANTENNA_last.I (0.500:0.500:0.500))
+    (INTERCONNECT u_a\\.u_pair.u_x\\.first\\[0\\].Z u_a\\.u_pair.last.A1 (0.010:0.010:0.010) (0.020:0.020:0.020))
+    (INTERCONNECT u_a\\.u_pair.last.Z last.A1 (0.003:0.003:0.003) (0.004:0.004:0.004))
+   )
+  )
+ )
+{"".join(f"""\
+ (CELL
+  (CELLTYPE "{CELLS}__xor2_1")
+  (INSTANCE {cell})
+  (DELAY
+   (ABSOLUTE
+    (IOPATH A1 Z ({rise}:{rise}:{rise}) ({fall}:{fall}:{fall}))
+   )
+  )
+ )
+""" for cell, rise, fall in [
+    (r"u_a\.u_pair.u_x\.first\[0\]", "1.000", "2.000"), (r"u_a\.u_pair.last", "3.000", "4.000"), ("last", "5.000", "6.000"),
+])})
+"""
+CHIP_BENCH = """
+`timescale 1ns / 1ps
+module bench;
+    reg [1:0] d = 2'b00;
+    wire z;
+    chip u_chip (d, z);
+    initial $sdf_annotate("delays.sdf", u_chip);
+    initial begin
+        #50 $monitor("%0.3f %b", $realtime, z);
+        #50 d[1] = 1'b1;
+        #50 d[1] = 1'b0;
+        #50 $finish(0);
+    end
+endmodule
+"""
+
+
+@needs_icarus
+def test_delays_inside_a_block_are_exact(tmp_path):
+    files = {"chip.nl.v": CHIP, "chip.sdf": CHIP_SDF, "pair.nl.v": CHIP_BLOCK, "models.v": MODELS, "bench.v": CHIP_BENCH}
+    for name, text in files.items():
+        (tmp_path / name).write_text(text)
+    main(tmp_path / "chip.nl.v", tmp_path / "chip.sdf", [tmp_path / "models.v"], tmp_path, [tmp_path / "pair.nl.v"])
+    output = run(tmp_path, tmp_path, "bench.v")
+    assert "SDF" not in output
+    rises, falls = 100 + 0.1 + 1 + 0.01 + 3 + 0.003 + 5, 150 + 0.2 + 2 + 0.02 + 4 + 0.004 + 6
+    assert re.findall(r"^([\d.]+) (.*)$", output, re.M) == [("50.000", "0"), (f"{rises:.3f}", "1"), (f"{falls:.3f}", "0")]
 
 
 @pytest.mark.skipif("FFT_NETLIST" not in os.environ, reason="FFT_NETLIST is not set")

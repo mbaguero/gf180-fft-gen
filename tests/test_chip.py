@@ -223,15 +223,13 @@ def test_benches_for_delays(tmp_path):
 def test_finished_netlist_with_delays(tmp_path, corner, pick, inputs_change, speed):
     """It works with its real delays, at both limits of the time at which its inputs may change."""
     netlist, *blocks = (Path(name).resolve() for name in os.environ["CHIP_NETLIST"].split())
-    if blocks:
-        pytest.skip("the finished FFT inside has a simulation of its own")
     libraries = Path(os.environ["PDK_ROOT"]) / "gf180mcuD" / "libs.ref"
     cells = libraries / "gf180mcu_fd_sc_mcu7t5v0" / "verilog"
     timed = tmp_path / "timed"
     annotate(
         netlist, netlist.parents[1] / "sdf" / corner / f"chip_top__{corner}.sdf",
         [cells / "primitives.v", cells / "gf180mcu_fd_sc_mcu7t5v0.v",
-         libraries / "gf180mcu_fd_io" / "verilog" / "gf180mcu_fd_io.v"], timed,
+         libraries / "gf180mcu_fd_io" / "verilog" / "gf180mcu_fd_io.v"], timed, blocks,
     )
     outputs = run_benches(
         timed / "netlist.v", [timed / "cells.v"], tmp_path, "-gspecify", "-ginterconnect", f"-T{pick}",

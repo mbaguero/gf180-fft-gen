@@ -124,7 +124,11 @@ Icarus can't use the original files as they are. So `gf180fft.annotate` writes c
 - **Netlist and SDF file:** names with dots or brackets, such as `u_stage0.g_line[3].u_gate`, get underscores instead. The cells stand in groups, because Icarus searches a large module slowly. Each bit of an SRAM macro gets a helper cell without a delay, because Icarus adds up the delays of a wire that branches to several bits.
 - **Models:** the foundry's models get simpler timing paths, with the same delays from the SDF file. If a delay depends on the level of another input, `-Tmax` takes the largest and `-Tmin` the smallest.
 
-With SRAM, also name the foundry's models of the macros, `gf180mcu_fd_ip_sram__*.v`. Other simulators should take the original files, but this project hasn't tried any.
+With SRAM, also name the foundry's models of the macros, `gf180mcu_fd_ip_sram__*.v`.
+
+To simulate your finished chip with an FFT inside, name the chip's netlist, its SDF file and the models of all its cells, and add `--blocks` with the FFT's netlist. The chip's SDF file has the delays inside the FFT too, if its layout got the FFT's `nl` and `spef` files, as in [the example](../examples/chip/README.md).
+
+Other simulators should take the original files, but this project hasn't tried any.
 
 Icarus doesn't check setup and hold times. This project's own check does. It runs the same testbench in all nine corners and reports data that reaches a register too late or too soon. For 64 points it takes a few minutes:
 
