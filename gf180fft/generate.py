@@ -334,12 +334,19 @@ def layout_config(config, clock_mhz, modules, lines, macros, latches):
     size = f"""\
 FP_CORE_UTIL: {100 * utilization(lines):g}
 FP_ASPECT_RATIO: {ASPECT_RATIO} # like a quarter-size wafer.space slot"""
+    top_layer = "RT_MAX_LAYER: Metal4"
     if macros:
         places, width, height = floorplan(config, lines, macros)
         size = f"""\
 # The macros have fixed places, so the layout has a fixed size.
 FP_SIZING: absolute
 DIE_AREA: [0, 0, {width:.2f}, {height:.2f}]"""
+        top_layer = f"""\
+# OpenROAD never plans wires over a macro on the highest layer that it may use. If
+# that were Metal4, the wires to the macros' pins would go around the macros, up to
+# 250 um farther. So this allows Metal5 too, but blocks all of it.
+RT_MAX_LAYER: Metal5
+ROUTING_OBSTRUCTIONS: [[Metal5, 0, 0, {width:.2f}, {height:.2f}]]"""
     sources = "\n".join(f"- dir::rtl/{module}.v" for module in modules)
     # Faster clocks and SRAM macros take more current than the kit's own straps of
     # 1.6 um may carry.
@@ -384,7 +391,7 @@ PDN_VWIDTH: {strap_width} # um, for the power straps on Metal4
 # Leave the top metal to the chip that uses the finished block, for power straps
 # and wires that cross it.
 PDN_MULTILAYER: false
-RT_MAX_LAYER: Metal4
+{top_layer}
 
 # Check every corner, and synthesize for the slow one.
 TIMING_VIOLATION_CORNERS: ["*"]
