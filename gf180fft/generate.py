@@ -332,6 +332,8 @@ stime -p
 def layout_config(config, clock_mhz, modules, lines, macros, latches):
     name = module_name(config)
     sources = "\n".join(f"- dir::rtl/{module}.v" for module in modules)
+    # Faster clocks take more current than the kit's own straps of 1.6 um may carry.
+    strap_width = 1.6 if clock_mhz <= 40 else 3.2
     # The multipliers of wider words are too slow for more. The repair would still
     # try, and enlarge so many gates that other nets become too slow.
     setup_margin = 1.5 if config.width + config.twiddle_width <= 40 else 0.5
@@ -376,6 +378,7 @@ SIGNOFF_SDC_FILE: dir::{name}.sdc
 FP_CORE_UTIL: {100 * utilization(lines):g}
 FP_ASPECT_RATIO: {ASPECT_RATIO} # like a quarter-size wafer.space slot
 PL_TARGET_DENSITY_PCT: {100 * utilization(lines) + 10:g}
+PDN_VWIDTH: {strap_width} # um, for the power straps on Metal4
 {layers}
 # Check every corner, and synthesize for the slow one.
 TIMING_VIOLATION_CORNERS: ["*"]

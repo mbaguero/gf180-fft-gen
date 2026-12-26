@@ -72,6 +72,7 @@ def test_chip_takes_only_the_shared_settings(tmp_path):
     assert names - shared_names == {
         "meta", "DESIGN_NAME", "VERILOG_FILES", "CLOCK_PORT", "CLOCK_PERIOD", "PNR_SDC_FILE", "SIGNOFF_SDC_FILE",
         "FP_CORE_UTIL", "FP_ASPECT_RATIO", "PL_TARGET_DENSITY_PCT", "PDN_MULTILAYER", "RT_MAX_LAYER",
+        "PDN_VWIDTH",
     }
 
 
