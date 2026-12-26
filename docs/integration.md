@@ -117,9 +117,14 @@ iverilog -g2005 -gspecify -ginterconnect -Tmax -DSDF='"timed/delays.sdf"' -o tes
 vvp test/timed_tb
 ```
 
-`max_ss_125C_4v50` is the slowest corner. For the fastest one, use `min_ff_n40C_5v50` and `-Tmin`. For 64 points this takes about a minute. The time grows quickly with the size of the FFT.
+`max_ss_125C_4v50` is the slowest corner. For the fastest one, use `min_ff_n40C_5v50` and `-Tmin`. This takes about half a minute for 64 points, and 10 minutes for 1024.
 
-`gf180fft.annotate` prepares three files, because Icarus can't use the original ones as they are. In the netlist and the SDF file, it replaces names that contain dots or brackets, such as `u_stage0.g_line[3].u_gate`, and puts the cells into groups, because Icarus searches a large module slowly. In the foundry's models, it writes the timing paths in a form that Icarus can read. It changes no delay, but where one depends on the level of another input, both cases get the full range, and `-Tmax` or `-Tmin` picks from it. With SRAM, add the foundry's models of the macros to the command. Other simulators should take the original files, but this project hasn't tried any.
+Icarus can't use the original files as they are. So `gf180fft.annotate` writes copies that it can read:
+
+- **Netlist and SDF file:** names with dots or brackets, such as `u_stage0.g_line[3].u_gate`, get underscores instead. The cells stand in groups, because Icarus searches a large module slowly. Each bit of an SRAM macro gets a helper cell without a delay, because Icarus adds up the delays of a wire that branches to several bits.
+- **Models:** the foundry's models get simpler timing paths, with the same delays from the SDF file. If a delay depends on the level of another input, `-Tmax` takes the largest and `-Tmin` the smallest.
+
+With SRAM, also name the foundry's models of the macros, `gf180mcu_fd_ip_sram__*.v`. Other simulators should take the original files, but this project hasn't tried any.
 
 Icarus doesn't check setup and hold times. This project's own check does. It runs the same testbench in all nine corners and reports data that reaches a register too late or too soon. For 64 points it takes a few minutes:
 
