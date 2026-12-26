@@ -118,5 +118,17 @@
     "cells_um2": 625803,
     "setup_ns": 2.49021,
     "hold_ns": 0.11638
+  },
+  {
+    "change": "smaller tables",
+    "pull_request": 39,
+    "job": "https://github.com/mbaguero/gf180-fft-gen/actions/runs/51914390672/job/160506781833",
+    "commit": "75d4a5967800e947fd6df1538b19b75d3306da82",
+    "finished": "2026-12-26T07:38:05Z",
+    "clean": true,
+    "block_um2": 929233,
+    "cells_um2": 626420,
+    "setup_ns": 2.5697,
+    "hold_ns": 0.13237
   }
 ]

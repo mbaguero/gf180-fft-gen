@@ -37,7 +37,7 @@ import tables
 from gf180fft.generate import BUTTERFLY_LATENCY, INPUT_LATENCY, ROTATOR_LATENCY, generate, plan_stages, reorder_delays
 from gf180fft.latches import lanes_and_stages
 from layout_data import KINDS
-from model.fft import Config, bit_reverse, natural_order, transform
+from model.fft import Config, bit_reverse, natural_order, transform, twiddle_table
 
 WIDTH = 5  # inches, of every figure
 INK, MUTED, GRID, EMPTY = "#191919", "#666666", "#d9d9d9", "#f1f1f1"
@@ -57,6 +57,7 @@ FUNCTIONS = {
     "clock": ("clock tree", "#9e1f20"),
     "repair": ("repair buffers", "#ec4647"),
 }
+SRAM = "SRAM", "#b3a5f1"
 
 plt.rcParams.update({
     "font.family": "STIXGeneral",
@@ -125,12 +126,12 @@ def counted(number, unit):
     return f"{number} {unit}{'s' * (number != 1)}"
 
 
-def add_legend(figure, entries):
+def add_legend(figure, entries, space=1.2):
     """Name the colors at the bottom of a figure, from (name, color) pairs."""
     names, colors = zip(*entries)
     figure.legend(
         [Rectangle((0, 0), 1, 1, facecolor=color) for color in colors], names, loc="lower center", ncols=len(names),
-        frameon=False, handlelength=0.9, handleheight=0.9, handletextpad=0.5, columnspacing=1.2, borderaxespad=0.2,
+        frameon=False, handlelength=0.9, handleheight=0.9, handletextpad=0.5, columnspacing=space, borderaxespad=0.2,
     )
 
 
@@ -162,7 +163,7 @@ def draw_pipeline():
             feedback(x, y, 1 << stage[1], color)
         else:
             kind, latency = rf"$\times\,W_{{{stage[1]}}}^{{\,nk}}$", ROTATOR_LATENCY
-            box(axes, x, y + above, 0.68, 0.25, f"{stage[1]} factors", edge=color, fontsize=8)
+            box(axes, x, y + above, 0.68, 0.25, f"{stage[1] // 8 + 1} angles", edge=color, fontsize=8)
             arrow(axes, (x, y + above - 0.125), (x, y + half_height))
         box(axes, x, y, 2 * half_width, 2 * half_height, fill=color, edge=color)
         label(axes, x, y + 0.085, name, color=ink_on(color), fontweight="bold")
@@ -373,6 +374,55 @@ def draw_rotator():
     return axes.figure
 
 
+def draw_twiddle():
+    """How a rotator gets all its factors from the cosine and sine of an eighth of a turn."""
+    axes = canvas(2.62)
+    size, example = 64, 6  # samples in a block, and an entry of the table
+    stored, used = STAGES["B1"], STAGES["B2"]
+    x, y, radius = 1.62, 1.19, 0.8
+
+    def spot(steps, away=1):
+        angle = -2 * np.pi * steps / size
+        return x + away * radius * np.cos(angle), y + away * radius * np.sin(angle)
+
+    label(axes, 0.03, 2.49, "(a) The factors of a block", ha="left", fontweight="bold")
+    around = np.linspace(0, size, 200)
+    axes.fill(*zip((x, y), *map(spot, np.linspace(0, size / 8, 30))), color=STAGES["R1"], linewidth=0)
+    axes.plot(*spot(around), color=GRID, linewidth=0.8)
+    for steps in range(0, size, size // 4):
+        axes.plot(*zip((x, y), spot(steps, 1.1)), color=GRID, linewidth=0.8)
+    scale = 1 << (Config(size).twiddle_width - 2)
+    factors = np.array(sorted(set(twiddle_table(size, Config(size).twiddle_width)))) / scale
+    axes.plot(x + radius * factors[:, 0], y + radius * factors[:, 1], "o", color=used, markersize=3, linewidth=0, zorder=3)
+    axes.plot(*spot(np.arange(size // 8 + 1)), "o", color=stored, markersize=4.5, zorder=4)
+    quarter = size // 4
+    for steps, factor in (
+        (example, "c-js"), (quarter - example, "s-jc"), (quarter + example, "-s-jc"),
+        (2 * quarter - example, "-c-js"), (3 * quarter - example, "-s+jc"),
+    ):
+        assert np.isclose(factors, np.subtract(spot(steps), (x, y)) / radius, atol=1 / scale).all(1).any()
+        axes.plot(*zip((x, y), spot(steps)), color=MUTED, linewidth=0.7, zorder=2)
+        side = np.sign(spot(steps)[0] - x)
+        place = np.add(spot(steps), (0.08 * side, 0.09 * np.sign(spot(steps)[1] - y)))
+        label(axes, *place, f"$W^{{{steps}}}={factor}$", ha="left" if side > 0 else "right")
+    label(axes, *spot(0, 1.17), "1")
+    label(axes, *spot(quarter, 1.2), "$-j$")
+
+    label(axes, 3.3, 2.49, "(b) How to find one", ha="left", fontweight="bold")
+    middle, rows = 4.13, (1.95, 1.28, 0.61)
+    for place, fill, text in zip(rows, ("white", STAGES["R1"], "white"), (
+        "find the angle:\n0, $2n$, $n$ or $3n$ steps",
+        f"look up its cosine and sine\nin a table of {size // 8 + 1} angles",
+        "swap them and change\ntheir signs, if needed",
+    )):
+        box(axes, middle, place, 1.66, 0.42, text, fill=fill, edge=INK if fill == "white" else fill, linespacing=1.15)
+        arrow(axes, (middle, place - 0.21), (middle, place - 0.47))
+    arrow(axes, (middle, rows[0] + 0.38), (middle, rows[0] + 0.21))
+    label(axes, middle + 0.08, rows[0] + 0.32, "$n$", ha="left")
+    label(axes, middle + 0.08, rows[-1] - 0.4, "$W$", ha="left")
+    return axes.figure
+
+
 def draw_handshake():
     """What each link between the stages does, clock by clock, when the sender and then the receiver pause."""
     with tempfile.TemporaryDirectory() as folder:
@@ -438,6 +488,11 @@ def read_layout(name):
     return json.loads((DATA / f"{name}.json").read_text()), picture // 16, picture % 16
 
 
+def macros(results):
+    """Return the place and size in um of each SRAM macro in a layout, as (x, y, width, height)."""
+    return [tuple(map(float, macro.split())) for macro in results.get("macros_um", [])]
+
+
 def densest(cells, height=30, width=200):
     """Return the row and column at the middle of the window that holds the most cells."""
     sums = np.pad(cells, ((1, 0), (1, 0))).cumsum(0).cumsum(1)
@@ -471,7 +526,7 @@ def draw_layout():
 
 
 def draw_area():
-    """How the area of each finished layout's cells is divided between their functions, and how large it is."""
+    """How the area of each finished layout's cells and macros is divided between their functions, and how large it is."""
     designs = tables.fft_layouts()
     above, bars, below = 0.27, 0.36 * len(designs), 0.52
     height = above + bars + below
@@ -482,13 +537,14 @@ def draw_area():
     )
     for place, design in enumerate(designs.values()):
         results, _, kind = read_layout(design["design"])
-        areas = {function: np.count_nonzero(kind == KINDS.index(function)) for function in FUNCTIONS}
-        total, left = sum(areas.values()), 0
-        for function, (_, color) in FUNCTIONS.items():
-            share = 100 * areas[function] / total
-            shares.barh(place, share, left=left, height=0.62, color=color, edgecolor="white", linewidth=1)
-            left += share
-        size = total * results["site_um"][0] * results["site_um"][1] / 1e6
+        site = results["site_um"][0] * results["site_um"][1] / 1e6
+        areas = [(sum(width * high for _, _, width, high in macros(results)) / 1e6, SRAM[1])]
+        areas += [(np.count_nonzero(kind == KINDS.index(name)) * site, color) for name, (_, color) in FUNCTIONS.items()]
+        size, left = sum(area for area, _ in areas), 0
+        for area, color in areas:
+            if area:
+                shares.barh(place, 100 * area / size, left=left, height=0.62, color=color, edgecolor="white", linewidth=1)
+                left += 100 * area / size
         sizes.barh(place, size, height=0.62, color="#a8a8a8")
         sizes.annotate(f"{size:.2f}", (size, place), (3, 0), textcoords="offset points", va="center")
     names = [f"{points} points{variant}".replace(", ", ",\n") for points, variant in designs]
@@ -497,7 +553,7 @@ def draw_area():
     shares.set_xticks(range(0, 101, 25), [f"{share}%" for share in range(0, 101, 25)])
     shares.grid(axis="x", color=GRID, linewidth=0.5)
     shares.set_axisbelow(True)
-    shares.set_title("share of the cells\N{RIGHT SINGLE QUOTATION MARK} area", fontsize=9, pad=5)
+    shares.set_title("share of the area", fontsize=9, pad=5)
     sizes.margins(x=0)
     sizes.set(xticks=[], yticks=[])
     sizes.set_title("area (mm²)", fontsize=9, pad=5)
@@ -505,6 +561,35 @@ def draw_area():
     for axes in (shares, sizes):
         axes.spines[:].set_visible(False)
         axes.tick_params(length=0)
+    add_legend(figure, (SRAM, *FUNCTIONS.values()), space=0.8)
+    return figure
+
+
+def draw_sram():
+    """The same FFT twice, with its longest delay line in latches and in SRAM."""
+    designs = [read_layout(name) for name in ("fft1024", "fft1024-sram")]
+    functions = np.array([to_rgb(FUNCTIONS[kind][1] if kind in FUNCTIONS else EMPTY) for kind in KINDS])
+    gap, above, below = 0.16, 0.26, 0.62  # inches
+    inch = sum(results["block_um"][0] for results, _, _ in designs) / (WIDTH - 0.02 - gap)  # um in an inch
+    height = max(results["block_um"][1] for results, _, _ in designs) / inch + above + below
+    figure, left = plt.figure(figsize=(WIDTH, height)), 0.01
+    for title, (results, part, kind) in zip(("(a) In latches", "(b) In SRAM"), designs):
+        width, high = results["block_um"]
+        axes = figure.add_axes((left / WIDTH, 1 - (above + high / inch) / height, width / inch / WIDTH, high / inch / height),
+                               xlim=(0, width), ylim=(0, high), autoscale_on=False)
+        axes.set_title(title, loc="left", fontsize=9, fontweight="bold", pad=4)
+        axes.set(xticks=[], yticks=[])
+        site, row = results["site_um"]
+        wide, tall = kind.shape[1] * site, kind.shape[0] * row
+        x, y = (width - wide) / 2, (high - tall) / 2
+        axes.imshow(functions[kind], extent=(x, x + wide, y, y + tall), interpolation="none", aspect="auto")
+        for x, y, wide, tall in macros(results):
+            axes.add_patch(Rectangle((x, y), wide, tall, facecolor=SRAM[1], edgecolor=FUNCTIONS["delay line"][1], linewidth=0.6))
+            axes.text(x + wide / 2, y + tall / 2, "SRAM", ha="center", va="center_baseline", fontsize=8)
+        if not macros(results):
+            axes.plot((0, 500), (-0.13 * inch,) * 2, color=INK, linewidth=1.5, clip_on=False, solid_capstyle="butt")
+            axes.text(500 + 0.08 * inch, -0.13 * inch, "500 µm", va="center_baseline")
+        left += width / inch + gap
     add_legend(figure, FUNCTIONS.values())
     return figure
 
@@ -530,8 +615,8 @@ def draw_checks():
     step(fourth, top, made, "Layout", "and its netlist")
     step(first, middle, check, "Proofs", "each stage,", "whatever the stalls")
     step(second, middle, check, "Simulation", "random data,", "gaps and stalls")
-    step(third, middle, check, "Sign-off", "timing, DRC, LVS,", "antennas, area")
-    step(fourth, middle, check, "Simulation", "of the finished", "netlist")
+    step(third, middle, check, "Sign-off", "timing, DRC, LVS,", "antennas, current")
+    step(fourth, middle, check, "Simulation", "of the finished", "netlist, with delays")
     step(first, bottom, check, "NumPy", "judges the accuracy")
     step(third, bottom, made, "Reference model", "the same integers as the hardware", width=fourth - second + 2 * half_width)
     for left, right in zip(columns, columns[1:]):
@@ -699,12 +784,14 @@ FIGURES = {
     "butterfly": draw_butterfly,
     "delay": draw_delay,
     "rotator": draw_rotator,
+    "twiddle": draw_twiddle,
     "handshake": draw_handshake,
     "accuracy": draw_accuracy,
     "checks": draw_checks,
     "layout": draw_layout,
     "area": draw_area,
     "progress": draw_progress,
+    "sram": draw_sram,
     "chip": draw_chip,
     "chip-cores": draw_chip_cores,
 }
