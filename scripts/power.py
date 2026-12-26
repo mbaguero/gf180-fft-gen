@@ -16,7 +16,8 @@ glitches. The real power is somewhat higher.
 A steady current wears out a wire that is too narrow for it, so the foundry limits
 it. OpenROAD finds the current in each wire and via of the block's power grid
 while the FFT is busy. This assumes a chip with power straps on Metal5 across the
-block, and no part of the block farther than REACH from them.
+block, and no part of the block farther than REACH from them. It tries several
+places for these straps.
 """
 
 import argparse
@@ -30,6 +31,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from importlib.metadata import version
 from pathlib import Path
 from typing import NamedTuple
@@ -48,6 +50,7 @@ REACH = 75  # um along a strap on Metal4, to the nearest one of the same supply 
 WIRE_LIMIT = 0.67  # mA for each um of width, on Metal1 to Metal4
 CUT_LIMIT = 0.18  # mA for each cut of a via
 HIGHEST_SUPPLY = 1.1  # 5.5 V drives that much more current than 5 V
+WORKERS = 3  # copies of OpenROAD at the same time. Each takes up to 3 GB
 NEAR = 6  # um, more than a cut can be away from the piece of a via that has it in OpenROAD's report
 
 
@@ -135,10 +138,18 @@ def read_grid(layout):
     )
 
 
-def feeds(grid, supply):
-    """Return the points where a chip's straps on Metal5 feed the block, as far apart as REACH allows."""
-    rows = math.ceil(grid.height / (2 * REACH))
-    return [(x, (row + 0.5) * grid.height / rows) for x in grid.straps[supply] for row in range(rows)]
+def feeds(grid, supply, first):
+    """Return the points where a chip's straps on Metal5 feed the block.
+
+    The straps are as far apart as REACH allows, and one of them is `first` um above
+    the lower edge.
+    """
+    rows = list(range(first, math.ceil(grid.height), 2 * REACH))
+    if first > REACH:
+        rows.insert(0, first - REACH)
+    if grid.height - rows[-1] > REACH:
+        rows.append(rows[-1] + REACH)
+    return [(x, y) for x in grid.straps[supply] for y in rows]
 
 
 def nearest_of(places):
@@ -204,7 +215,11 @@ def in_container(folders):
 
 
 def estimate(final, folder, summary, openroad=None):
-    """Return ({"busy": mW, "idle": mW}, the result of `loads`) for a finished layout of the FFT in `folder`."""
+    """Return ({"busy": mW, "idle": mW}, {part of the power grid: share of its limit}) for a finished layout.
+
+    The shares are the largest ones for all places of the chip's straps that this
+    tries. `folder` is the one that the generator wrote.
+    """
     top = summary["module"]
     netlist = final / "nl" / f"{top}.nl.v"
     process = Path(os.environ["PDK_ROOT"]).resolve() / "gf180mcuD" / "libs.ref"
@@ -217,18 +232,17 @@ def estimate(final, folder, summary, openroad=None):
             library = work / f"{macro}.lib"
             library.write_text(macro_library((process / SRAM / "lib" / f"{macro}__{CORNER}.lib").read_text()))
             libraries.append(library)
-        analysis = [f"set_pdnsim_net_voltage -net {supply} -voltage {volts}" for supply, volts in SUPPLIES.items()]
-        for supply, volts in SUPPLIES.items():
-            points = "".join(f"{x:.3f},{y:.3f},1.0,{volts}\n" for x, y in feeds(grid, supply))
-            (work / f"{supply}.feeds").write_text(points)
-            analysis.append(
-                f"analyze_power_grid -net {supply} -vsrc {work}/{supply}.feeds -enable_em -em_outfile {work}/{supply}.csv"
-            )
         record([cell_models(work), netlist, *folder.glob("stubs/*.v")], summary, work)
 
-        power = {}
-        for state, more in (("busy", analysis), ("idle", [])):
-            (work / "power.tcl").write_text("\n".join([
+        def analyze(state, name, firsts):
+            """Let OpenROAD find the power, and the currents for chips whose straps start at each of `firsts`."""
+            analysis = [f"set_pdnsim_net_voltage -net {supply} -voltage {volts}" for supply, volts in SUPPLIES.items()]
+            for (supply, volts), first in itertools.product(SUPPLIES.items(), firsts):
+                files = f"{work}/{supply}_{first}"
+                points = "".join(f"{x:.3f},{y:.3f},1.0,{volts}\n" for x, y in feeds(grid, supply, first))
+                Path(f"{files}.feeds").write_text(points)
+                analysis.append(f"analyze_power_grid -net {supply} -vsrc {files}.feeds -enable_em -em_outfile {files}.csv")
+            (work / f"{name}.tcl").write_text("\n".join([
                 *(f"read_liberty {library}" for library in libraries),
                 f"read_db {final}/odb/{top}.odb",
                 f"read_spef {final}/spef/nom/{top}.nom.spef",
@@ -237,15 +251,26 @@ def estimate(final, folder, summary, openroad=None):
                 f"read_vcd -scope TOP/{top} {work}/{state}.vcd",
                 "report_activity_annotation",
                 "report_power",
-                *more,
+                *analysis,
             ]))
-            command = [*(openroad or in_container([final, process, work])), "-no_splash", "-exit", str(work / "power.tcl")]
+            command = [*(openroad or in_container([final, process, work])), "-no_splash", "-exit", f"{work}/{name}.tcl"]
             result = subprocess.run(command, stdout=subprocess.PIPE, text=True)
             print(result.stdout, file=sys.stderr)
             result.check_returncode()
-            power[state] = read_report(result.stdout)
-        currents = {supply: list(csv.DictReader((work / f"{supply}.csv").read_text().splitlines())) for supply in SUPPLIES}
-    return power, loads(grid, currents)
+            return read_report(result.stdout)
+
+        # An SRAM macro takes most of its current at a few places. So the largest
+        # current depends more on where the chip's straps cross it.
+        firsts = range(0, 2 * REACH, 10 if len(libraries) > 1 else 30)
+        power = {"idle": analyze("idle", "idle", [])}
+        with ThreadPoolExecutor(WORKERS) as pool:
+            runs = [pool.submit(analyze, "busy", f"busy{n}", firsts[n::WORKERS]) for n in range(WORKERS)]
+            [power["busy"]] = {run.result() for run in runs}
+        shares = collections.Counter()
+        for first in firsts:
+            reports = {supply: (work / f"{supply}_{first}.csv").read_text().splitlines() for supply in SUPPLIES}
+            shares |= loads(grid, {supply: list(csv.DictReader(lines)) for supply, lines in reports.items()})
+    return power, shares
 
 
 def main(final, openroad=None):
