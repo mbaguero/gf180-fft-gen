@@ -101,7 +101,32 @@ iverilog -g2005 -DFUNCTIONAL -o test/netlist_tb test/fft64_tb.v runs/local/final
 vvp test/netlist_tb
 ```
 
-To include the delays, run this project's own check. It puts the delays of all cells and wires from LibreLane's results into the netlist and runs the testbench in the slowest and the fastest corner. It also reports data that reaches a register too late or too soon. For 64 points it takes about a minute:
+### With real delays
+
+The layout also gives the delay of every cell and wire, as one SDF file for each of the nine corners. The testbench reads such a file with `$sdf_annotate` if you define `SDF`. In Icarus Verilog this needs version 13 or later, because older ones leave out the wires. From the repository's main folder:
+
+```
+FFT=build/fft64
+CORNER=max_ss_125C_4v50
+python3 -m gf180fft.annotate $FFT/runs/local/final/nl/fft64.nl.v \
+  $FFT/runs/local/final/sdf/$CORNER/fft64__$CORNER.sdf $MODELS/primitives.v $MODELS/gf180mcu_fd_sc_mcu7t5v0.v \
+  --output $FFT/timed
+cd $FFT
+iverilog -g2005 -gspecify -ginterconnect -Tmax -DSDF='"timed/delays.sdf"' -o test/timed_tb \
+  test/fft64_tb.v timed/netlist.v timed/cells.v
+vvp test/timed_tb
+```
+
+`max_ss_125C_4v50` is the slowest corner. For the fastest one, use `min_ff_n40C_5v50` and `-Tmin`. This takes about half a minute for 64 points, and 10 minutes for 1024.
+
+Icarus can't use the original files as they are. So `gf180fft.annotate` writes copies that it can read:
+
+- **Netlist and SDF file:** names with dots or brackets, such as `u_stage0.g_line[3].u_gate`, get underscores instead. The cells stand in groups, because Icarus searches a large module slowly. Each bit of an SRAM macro gets a helper cell without a delay, because Icarus adds up the delays of a wire that branches to several bits.
+- **Models:** the foundry's models get simpler timing paths, with the same delays from the SDF file. If a delay depends on the level of another input, `-Tmax` takes the largest and `-Tmin` the smallest.
+
+With SRAM, also name the foundry's models of the macros, `gf180mcu_fd_ip_sram__*.v`. Other simulators should take the original files, but this project hasn't tried any.
+
+Icarus doesn't check setup and hold times. This project's own check does. It runs the same testbench in all nine corners and reports data that reaches a register too late or too soon. For 64 points it takes a few minutes:
 
 ```
 PDK_ROOT=<folder with gf180mcuD> FFT_FOLDER=build/fft64 FFT_NETLIST=build/fft64/runs/local/final/nl/fft64.nl.v \
@@ -165,7 +190,7 @@ Delay lines of 16 samples or more are made of latches. A flip-flop holds two lat
 Two things in the folder belong to them, and your own flow needs both:
 
 - `clock_gate.v` builds their clock gates from the foundry's cell. Synthesis makes such gates for flip-flops, but not for latches.
-- The last lines of `fft64.sdc` say how long data may take to reach a latch. The latches are open while the clock is high, but none takes its data from one that opens in the same cycle. Timing analysis can't know that. Without those lines it follows a sample through several latches at once, and reports errors that aren't there. The [simulation with delays](#simulate-the-fft) needs no such rule. The finished layouts pass it with a clock that is high for only 40% of its period.
+- The last lines of `fft64.sdc` say how long data may take to reach a latch. The latches are open while the clock is high, but none takes its data from one that opens in the same cycle. Timing analysis can't know that. Without those lines it follows a sample through several latches at once, and reports errors that aren't there. The [simulation with delays](#with-real-delays) needs no such rule. The finished layouts pass it with a clock that is high for only 40% of its period.
 
 `--latches off` uses flip-flops everywhere. Choose it for an FPGA, or if your tools can't handle latches.
 
@@ -187,6 +212,26 @@ The last command says whether the layout is clean: timing in every corner, desig
 
 With SRAM, add `--magic build/fft1024/runs/local/*-magic-drc/reports/drc.magic.rpt`. Magic is one of the two tools that check the design rules. Its rules don't fit the inside of the foundry's macros, so it finds thousands of errors there, and this leaves out only those. The other tool, KLayout, uses the foundry's own rules and accepts the macros.
 
+### Faster clocks
+
+The project's own layouts run at 40 MHz. These clocks gave a clean layout too, with nothing changed but `--clock-mhz`:
+
+| Points | Clock | Slack | Block | Power, busy | Also tried |
+| --- | --- | --- | --- | --- | --- |
+| 16 | 55 MHz | 0.33 ns | 0.45 mm² | 168 mW | 60 MHz misses by 1.47 ns |
+| 32 | 50 MHz | 1.21 ns | 0.77 mm² | 231 mW | 55 MHz misses by 1.78 ns |
+| 64 | 50 MHz | 1.63 ns | 0.94 mm² | 276 mW | 55 MHz misses by 0.24 ns |
+| 64, natural order | 50 MHz | 1.46 ns | 1.13 mm² | 331 mW | |
+| 128 | 48 MHz | 1.94 ns | 1.39 mm² | 353 mW | 50 MHz misses by 0.12 ns |
+| 256 | 55 MHz | 0.07 ns | 1.83 mm² | 485 mW | 60 MHz misses by 0.99 ns |
+| 512 | 50 MHz | 0.52 ns | 2.78 mm² | 558 mW | |
+| 1024 | 50 MHz | 1.14 ns | 4.21 mm² | 635 mW | |
+| 1024, SRAM | 50 MHz | 1.53 ns | 4.71 mm² | 965 mW | |
+
+Slack is what the slowest path has left in the slowest of the nine corners. It changes by up to 2 ns between two similar layouts, because small differences lead the tools to other gates and wires. So if yours misses its clock by a few tenths of a nanosecond, a slightly different clock may already do.
+
+A block for a faster clock is hardly larger, but it takes more power. The project doesn't repeat these layouts every night, so check your own.
+
 ### What comes out
 
 `build/fft64/runs/local/final/` holds the finished block. Each [release](https://github.com/mbaguero/gf180-fft-gen/releases) has the same files for the layouts that this project builds, so you may not need to run your own.
@@ -198,6 +243,7 @@ With SRAM, add `--magic build/fft1024/runs/local/*-magic-drc/reports/drc.magic.r
 | `vh/fft64.vh` | The module's ports, with the power pins |
 | `nl/fft64.nl.v` | The netlist, for simulation and timing. `pnl/` holds one with power pins |
 | `spef/` | The wires' resistance and capacitance, for timing |
+| `sdf/` | The delays of all cells and wires in each corner, to [simulate the netlist](#with-real-delays) |
 | `lib/` | Timing at the ports in each corner, for tools that don't use the netlist |
 | `metrics.json` | Area, timing and errors, as numbers |
 | `power.json` | Only in a release, or after you [estimate the power](#power): the results of that |
@@ -212,7 +258,7 @@ This estimates the power of the finished layout for a typical chip at 5 V and 25
 
 Without samples, nearly all registers have their clock stopped, so an FFT takes little power while it waits.
 
-The script also checks the block's own power wires. A steady current slowly wears a wire out, so the foundry limits how much each one may carry. The script finds the largest current in the straps, rails and vias while the FFT is busy, and fails if one is over the limit at 125 °C. This assumes that the chip brings power across the block, as [described below](#as-a-finished-block-in-a-chip).
+The script also checks the block's own power wires. A steady current slowly wears a wire out, so the foundry limits how much each one may carry. The script finds the largest current in the straps, rails and vias while the FFT is busy, and fails if one is over the limit at 125 °C. This assumes that the chip brings power across the block, as [described below](#as-a-finished-block-in-a-chip), and tries several places for the chip's straps. With SRAM it takes 10 minutes or more.
 
 ### Together with your logic
 
@@ -245,7 +291,7 @@ The [example chip](../examples/chip/README.md#with-a-finished-fft) can take the 
 
    Move the block by multiples of 0.56 µm, so that its pins stay on the routing tracks.
 
-2. **Bring power across the whole block, not only to its ends.** The block's straps on Metal4 are thin and need help from straps on Metal5 above them. No part of the block may be farther than 75 µm from a Metal5 strap for VDD, and none farther than that from one for VSS. Straps for each of them every 75 µm, as in wafer.space's template, always do. With power at its two ends only, the straps of a 64-point FFT would carry about four times the foundry's limit at 125 °C.
+2. **Bring power across the whole block, not only to its ends.** The block's straps on Metal4 are narrow and need help from straps on Metal5 above them. No part of the block may be farther than 75 µm from a Metal5 strap for VDD, and none farther than that from one for VSS. Straps for each of them every 75 µm, as in wafer.space's template, always do. With power at its two ends only, the straps of a 64-point FFT would carry about twice the foundry's limit at 125 °C.
 
 3. **Give LibreLane both the timing models and the netlist.** Timing repair uses `lib`, and the last check uses `nl` and `spef`. Without them, LibreLane treats the block as a black box and checks no path to or from it.
 

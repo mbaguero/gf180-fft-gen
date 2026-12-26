@@ -20,7 +20,7 @@ DESIGNS = [
 
 # Each entry is (name, file, text in that file, replacement).
 SEEDED_BUGS = [
-    ("wrong_result", "gf180fft_butterfly", "turn ? minus_im : plus_im", "turn ? plus_im : minus_im"),
+    ("wrong_result", "gf180fft_butterfly", "straight ? plus_im : minus_im", "straight ? minus_im : plus_im"),
     ("marks_every_result", "fft16", "o_valid & (count == 4'd0)", "o_valid"),
     ("ignores_gaps", "gf180fft_butterfly", ".en    (take)", ".en    (1'b1)"),
     ("ignores_receiver", "gf180fft_slice", "~o_valid | o_ready", "1'b1"),
