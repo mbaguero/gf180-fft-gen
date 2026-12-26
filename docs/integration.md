@@ -201,6 +201,7 @@ The project's own layouts run at 40 MHz. These clocks gave a clean layout too, w
 | 256 | 55 MHz | 0.07 ns | 1.83 mm² | 485 mW | 60 MHz misses by 0.99 ns |
 | 512 | 50 MHz | 0.52 ns | 2.78 mm² | 558 mW | |
 | 1024 | 50 MHz | 1.14 ns | 4.21 mm² | 635 mW | |
+| 1024, SRAM | 50 MHz | 1.48 ns | 4.71 mm² | 972 mW | |
 
 Slack is what the slowest path has left in the slowest of the nine corners. It changes by up to 2 ns between two similar layouts, because small differences lead the tools to other gates and wires. So if yours misses its clock by a few tenths of a nanosecond, a slightly different clock may already do.
 
