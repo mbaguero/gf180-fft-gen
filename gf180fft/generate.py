@@ -305,7 +305,7 @@ MAP = "amap -m -Q 0.1 -F 20 -A 20 -C 5000"
 def needs_fast_logic(config, clock_mhz):
     """Return whether the smallest logic would be too slow for this design, or leave it little slack."""
     wide = config.width + config.twiddle_width > 40
-    return clock_mhz > (35 if wide else 50)
+    return clock_mhz > (35 if wide else 40)
 
 
 def synthesis_script(clock_mhz, fast):
