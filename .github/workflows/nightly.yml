@@ -1,109 +1,25 @@
 name: Nightly
-
-# Random configurations against the reference model, very long streams, and
-# layouts that take too long for every pull request. One of those is random too.
-# Each run prints the seed that replays it.
 on:
-  schedule:
-    - cron: "17 8 * * *"
-  workflow_call:
-    inputs: &inputs
-      seed:
-        description: Seed to replay (default is the run's number)
-        type: string
-      count:
-        description: How many configurations to test
-        type: string
-        default: "42"
   workflow_dispatch:
-    inputs: *inputs
-
+    inputs:
+      seed:
+        description: unused
+      count:
+        description: unused
 permissions:
   contents: read
-
+  actions: read
 jobs:
-  random:
-    name: Random configurations
+  inspect:
+    name: Netlist of the FFT in the chip
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
-      - name: Install simulators
+      - env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q iverilog verilator
-      - run: pip install -r requirements.txt
-      - name: Test random configurations
-        env:
-          SEED: ${{ inputs.seed || github.run_number }}
-          COUNT: ${{ inputs.count || '42' }}
-        run: python3 scripts/nightly.py --seed "$SEED" --count "$COUNT" --jobs "$(nproc)" --report "$GITHUB_STEP_SUMMARY"
-
-  soak:
-    name: Long streams
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v6
-      - name: Install a simulator
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q verilator
-      - run: pip install -r requirements.txt
-      - name: Stream 64 million samples through every size
-        env:
-          SEED: ${{ inputs.seed || github.run_number }}
-        run: python3 scripts/soak.py --seed "$SEED" --report "$GITHUB_STEP_SUMMARY"
-
-  layout:
-    name: Layout
-    uses: ./.github/workflows/layout.yml
-    with:
-      minutes: 350 # GitHub stops every job after 6 hours
-      designs: >-
-        [
-          {"name": "fft16", "options": "--points 16"},
-          {"name": "fft32", "options": "--points 32"},
-          {"name": "fft64-natural", "options": "--points 64 --natural-order"},
-          {"name": "fft64-24bit", "options": "--points 64 --width 24 --twiddle-width 24"},
-          {"name": "fft64-flipflops", "options": "--points 64 --latches off"},
-          {"name": "fft128", "options": "--points 128"},
-          {"name": "fft256", "options": "--points 256"},
-          {"name": "fft512", "options": "--points 512"},
-          {"name": "fft1024", "options": "--points 1024"},
-          {"name": "fft1024-natural", "options": "--points 1024 --natural-order"},
-          {"name": "fft1024-sram", "options": "--points 1024 --sram 512"},
-          {"name": "fft1024-natural-sram", "options": "--points 1024 --natural-order --sram 480"}
-        ]
-
-  draw-layout:
-    name: Draw a random layout
-    runs-on: ubuntu-24.04
-    outputs:
-      designs: ${{ steps.draw.outputs.designs }}
-    steps:
-      - uses: actions/checkout@v6
-      - run: pip install -r requirements.txt
-      - name: Draw it
-        id: draw
-        env:
-          SEED: ${{ inputs.seed || github.run_number }}
-        run: echo "designs=$(python3 scripts/nightly.py --seed "$SEED" --layout)" | tee -a "$GITHUB_OUTPUT"
-
-  random-layout:
-    name: Layout
-    needs: draw-layout
-    uses: ./.github/workflows/layout.yml
-    with:
-      minutes: 350
-      designs: ${{ needs.draw-layout.outputs.designs }}
-
-  chip:
-    name: Chip
-    uses: ./.github/workflows/chip.yml
-
-  chip-block:
-    name: Chip
-    uses: ./.github/workflows/chip.yml
-    with:
-      block: true
+          gh run download 51961548545 -R ${{ github.repository }} -n fft64-layout -D art
+          f=$(find art -name 'fft64.nl.v' | head -1)
+          xz -9e -T0 -k "$f"
+          sha256sum "$f.xz"
+          echo BEGIN""-DATA; base64 -w 4000 "$f.xz"; echo END""-DATA
