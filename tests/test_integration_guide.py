@@ -197,8 +197,8 @@ def test_layout_settings(tmp_path):
             assert name.strip("`") not in settings
     assert "The block leaves Metal5 free" in text and "RT_MAX_LAYER: Metal4" in settings
     generate(Config(1024), tmp_path / "sram", sram=512)
-    assert "Only an FFT with SRAM uses that layer itself" in text
-    assert "RT_MAX_LAYER" not in (tmp_path / "sram" / "config.yaml").read_text()
+    assert "RT_MAX_LAYER: Metal4" in (tmp_path / "sram" / "config.yaml").read_text()
+    assert "Metal5" not in (tmp_path / "sram" / "pdn.tcl").read_text()
     workflows = "".join(path.read_text() for path in (ROOT / ".github" / "workflows").glob("*.yml"))
     releases = set(re.findall(r"librelane==([\d.]+)", workflows))
     assert releases == set(re.findall(r"(?:librelane==|LibreLane |librelane/blob/)(\d[\d.]*\d)", text))

@@ -5,7 +5,7 @@ import shutil
 from pathlib import Path
 
 from gf180fft.accuracy import signal_to_noise_db
-from gf180fft.area import ASPECT_RATIO, block_size, utilization
+from gf180fft.area import ASPECT_RATIO, floorplan, utilization
 from gf180fft.latches import CLOCK_GATE
 from gf180fft.latches import CONSTRAINTS as LATCH_CONSTRAINTS
 from gf180fft.latches import SETTINGS as LATCH_SETTINGS
@@ -93,7 +93,7 @@ def cost(config, stage_lines, reorder_lines):
     The counts leave out the twiddle tables and other registers.
     """
     macros = macro_instances(stage_lines + reorder_lines)
-    width, height = block_size(config, stage_lines + reorder_lines, macros)
+    _, width, height = floorplan(config, stage_lines + reorder_lines, macros)
     return {
         "estimated_area_mm2": round(width * height / 1e6, 2),
         "complex_multipliers": sum(stage[0] == "rotator" for stage in plan_stages(config.points)),
@@ -331,19 +331,22 @@ stime -p
 
 def layout_config(config, clock_mhz, modules, lines, macros, latches):
     name = module_name(config)
+    size = f"""\
+FP_CORE_UTIL: {100 * utilization(lines):g}
+FP_ASPECT_RATIO: {ASPECT_RATIO} # like a quarter-size wafer.space slot"""
+    if macros:
+        places, width, height = floorplan(config, lines, macros)
+        size = f"""\
+# The macros have fixed places, so the layout has a fixed size.
+FP_SIZING: absolute
+DIE_AREA: [0, 0, {width:.2f}, {height:.2f}]"""
     sources = "\n".join(f"- dir::rtl/{module}.v" for module in modules)
-    # Faster clocks take more current than the kit's own straps of 1.6 um may carry.
-    strap_width = 1.6 if clock_mhz <= 40 else 3.2
+    # Faster clocks and SRAM macros take more current than the kit's own straps of
+    # 1.6 um may carry.
+    strap_width = 3.2 if clock_mhz > 40 or macros else 1.6
     # The multipliers of wider words are too slow for more. The repair would still
     # try, and enlarge so many gates that other nets become too slow.
     setup_margin = 1.5 if config.width + config.twiddle_width <= 40 else 0.5
-    # The straps over SRAM macros need the top metal.
-    layers = "" if macros else """\
-# Leave the top metal to the chip that uses the finished block, for power straps
-# and wires that cross it.
-PDN_MULTILAYER: false
-RT_MAX_LAYER: Metal4
-"""
     settings = f"""\
 # LibreLane settings for GlobalFoundries 7-track cells at 5 V.
 # Run with --pdk gf180mcuD.
@@ -375,11 +378,14 @@ CLOCK_PERIOD: {1000 / clock_mhz:g} # {clock_mhz:g} MHz
 PNR_SDC_FILE: dir::{name}.sdc
 SIGNOFF_SDC_FILE: dir::{name}.sdc
 
-FP_CORE_UTIL: {100 * utilization(lines):g}
-FP_ASPECT_RATIO: {ASPECT_RATIO} # like a quarter-size wafer.space slot
+{size}
 PL_TARGET_DENSITY_PCT: {100 * utilization(lines) + 10:g}
 PDN_VWIDTH: {strap_width} # um, for the power straps on Metal4
-{layers}
+# Leave the top metal to the chip that uses the finished block, for power straps
+# and wires that cross it.
+PDN_MULTILAYER: false
+RT_MAX_LAYER: Metal4
+
 # Check every corner, and synthesize for the slow one.
 TIMING_VIOLATION_CORNERS: ["*"]
 SYNTH_CORNER: nom_ss_125C_4v50
@@ -481,7 +487,7 @@ GRT_LAYER_ADJUSTMENTS: [0, 0.6, 0, 0, 0] # Metal1 to Metal5
 # allows for ten rounds, two in each of the steps above. Three were too few.
 DRT_ANTENNA_REPAIR_ITERS: 2
 """
-    return settings + macro_settings(macros, ASPECT_RATIO) if macros else settings
+    return settings + macro_settings(macros, places) if macros else settings
 
 
 def generate(config: Config, output, clock_mhz=40.0, sram="auto", latches="auto"):

@@ -14,9 +14,10 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+from gf180fft.area import MARGINS, cell_area, floorplan, utilization
 from gf180fft.generate import delay_lines, generate, module_name
 from gf180fft.latches import lanes_and_stages
-from gf180fft.sram import MACRO_GAP, MACRO_HEIGHTS, MACRO_WIDTH, macro_name
+from gf180fft.sram import CHANNEL, MACRO_GAP, MACRO_HEIGHTS, MACRO_WIDTH, macro_area, macro_instances, macro_name
 from model.fft import Config
 from simulation import sram_models, stand_ins
 from test_fft import TEST_COUNT, run
@@ -187,8 +188,14 @@ def test_summary_and_settings_match_the_verilog(tmp_path, config, sram, latches,
     assert {name: macro for name, (macro, _, _) in placed.items()} == found
     heights = {macro_name(words): height for words, height in MACRO_HEIGHTS.items()}
     for (a, ax, ay), (b, bx, by) in itertools.combinations(placed.values(), 2):
-        space = max(abs(ax - bx) - MACRO_WIDTH, by - ay - heights[a], ay - by - heights[b])
-        assert space > MACRO_GAP - 0.01
+        above = max(by - ay - heights[a], ay - by - heights[b])
+        assert abs(ax - bx) > MACRO_WIDTH + MACRO_GAP - 0.01 or above > CHANNEL - 0.01
+    if placed:
+        [size] = re.findall(r"^DIE_AREA: \[0, 0, ([\d.]+), ([\d.]+)\]$", (tmp_path / "config.yaml").read_text(), re.M)
+        right, top = map(float, size)
+        assert all(x + MACRO_WIDTH < right and y + heights[macro] < top for macro, x, y in placed.values())
+        summary = json.loads((tmp_path / "summary.json").read_text())
+        assert summary["estimated_area_mm2"] == pytest.approx(right * top / 1e6, abs=0.01)
     # LibreLane's lint needs the ports of every size that gf180fft_sram.v names.
     ports = re.findall(r"(\w+)__blackbox_pp\.v", (tmp_path / "config.yaml").read_text())
     assert sorted(ports) == (sorted(heights) if macros else [])
@@ -209,6 +216,29 @@ def test_only_the_two_longest_delays_take_less_area_in_sram():
             stages, reorder = delay_lines(Config(points, width, natural_order=True), latches="off")
             in_sram = [line.samples for line in stages + reorder if line.storage == "sram"]
             assert in_sram == ([512, 511] if points == 1024 else [])
+
+
+def test_macros_stand_in_full_rows_below_the_cells():
+    for points, width, natural_order in itertools.product((16, 64, 256, 1024), range(8, 25), (False, True)):
+        config = Config(points, width, natural_order=natural_order)
+        for sram in ("auto", 5, 8, 16, 32, 64, 128, 256, 512):
+            lines = [line for part in delay_lines(config, sram, "off") for line in part]
+            macros = macro_instances(lines)
+            if not macros:
+                continue
+            places, right, top = floorplan(config, lines, macros)
+            assert places.keys() == {name for names in macros.values() for name in names}
+            # No strip is left beside the rows, and only the highest one may have gaps.
+            columns = sorted({x for x, _ in places.values()})
+            assert columns[-1] + MACRO_WIDTH + MACRO_GAP + MARGINS[0] == pytest.approx(right)
+            pins = Counter(round(places[name][1] + MACRO_HEIGHTS[words], 2) for words, names in macros.items() for name in names)
+            assert all(pins[y] == len(columns) for y in sorted(pins)[:-1])
+            assert max(pins) + CHANNEL < top
+            assert (right - MARGINS[0]) * (top - MARGINS[1]) >= (
+                cell_area(config, lines) / utilization(lines) + macro_area(macros) - 0.01
+            )
+            if points == 1024:
+                assert 0.6 < top / right < 3
 
 
 @pytest.mark.parametrize("sram", ["on", "", 3, -1, 256.0, None])

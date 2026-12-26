@@ -15,7 +15,9 @@ from gf180fft.latches import lanes_and_stages
 # Sizes in um. The macros hold 64, 128 or 256 words of 8 bits.
 MACRO_WIDTH = 431.86
 MACRO_HEIGHTS = {64: 232.88, 128: 268.88, 256: 340.88}
-MACRO_GAP = 20  # LibreLane keeps 10 um around each macro free of cells
+MACRO_GAP = 20  # between columns of macros. LibreLane keeps 10 um around each macro free of cells
+CHANNEL = 60  # above each row of macros, for the wires to their pins and the buffers in them
+LEFT, BOTTOM = 20, 30  # from the corner of the layout to the first macro
 FLIP_FLOP = 63.66  # um2, the foundry's smallest
 LATCH = 43.9  # um2, the foundry's smallest
 CELL_DENSITY = 0.6  # share of the area that cells fill
@@ -88,9 +90,9 @@ def macro_instances(lines):
 
 
 def macro_area(instances):
-    """Return the area in um2 that these macros take, with the gaps around them."""
+    """Return the area in um2 that these macros take, with the gaps between them."""
     return sum(
-        len(names) * (MACRO_WIDTH + MACRO_GAP) * (MACRO_HEIGHTS[words] + MACRO_GAP) for words, names in instances.items()
+        len(names) * (MACRO_WIDTH + MACRO_GAP) * (MACRO_HEIGHTS[words] + CHANNEL) for words, names in instances.items()
     )
 
 
@@ -142,51 +144,61 @@ def sram_reorder(text):
 
 
 POWER_GRID = """\
-# LibreLane's power grid, and straps over the SRAM macros.
+# LibreLane's power grid. Its straps on Metal4 run over the SRAM macros too, and
+# join the macros' power pins on Metal3 wherever they cross one.
 source $::env(SCRIPTS_DIR)/openroad/common/pdn_cfg.tcl
-
-# A macro takes power on Metal3, from pins along its left and right edges that
-# are 5 um wide. A ground and a power strap on Metal4 cover each edge, and
-# connect the pins to the straps on Metal5 that cross the macro.
-define_pdn_grid -macro -name sram -cells gf180mcu_fd_ip_sram__sram -starts_with GROUND \\
+define_pdn_grid -macro -name sram -cells gf180mcu_fd_ip_sram__sram \\
     -halo "$::env(PDN_HORIZONTAL_HALO) $::env(PDN_VERTICAL_HALO)"
-add_pdn_stripe -grid sram -layer Metal4 -width 2.36 -spacing 0.28 -offset 1.18 -pitch 426.86 -number_of_straps 2
 add_pdn_connect -grid sram -layers {Metal3 Metal4}
-add_pdn_connect -grid sram -layers {Metal4 Metal5}
 """
 
 
-def place(instances, aspect_ratio):
-    """Return {macro: (x, y)}, in rows from the lower left corner of the core.
+def place(instances, area, aspect_ratio):
+    """Return {macro: (x, y)}, and the width and height of a layout with this area.
 
-    The number of columns is the one that fits in the smallest core of the given
-    height divided by width.
+    The macros stand in rows along the lower edge, with their pins at the top, and
+    the cells get all of the area above. Cells in a strip beside the macros would
+    crowd its wires. So the rows are as wide as the layout, with a number of columns
+    that fills them and brings the height, divided by the width, close to
+    `aspect_ratio`.
     """
-    def rows(columns):
-        return [(words, names[i:i + columns]) for words, names in instances.items() for i in range(0, len(names), columns)]
+    macros = [(MACRO_HEIGHTS[words], name) for words, names in sorted(instances.items(), reverse=True) for name in names]
 
-    def width_needed(columns):
-        height = sum(MACRO_HEIGHTS[words] + MACRO_GAP for words, _ in rows(columns))
-        return max(columns * (MACRO_WIDTH + MACRO_GAP), height / aspect_ratio)
+    def width(columns):
+        return LEFT + columns * (MACRO_WIDTH + MACRO_GAP)
 
-    total = sum(len(names) for names in instances.values())
-    places, y = {}, 30
-    for words, names in rows(min(range(1, total + 1), key=width_needed)):
-        places.update({name: (20 + column * (MACRO_WIDTH + MACRO_GAP), y) for column, name in enumerate(names)})
-        y += MACRO_HEIGHTS[words] + MACRO_GAP
-    return places
+    def misfit(columns):
+        missing = -len(macros) % columns  # in the last row
+        return abs(math.log(area / width(columns) ** 2 / aspect_ratio)) + missing / columns
+
+    columns = min(range(1, len(macros) + 1), key=misfit)
+    places, y = {}, BOTTOM
+    for start in range(0, len(macros), columns):
+        row = macros[start:start + columns]
+        top = y + row[0][0]  # the first one is the highest
+        for column, (height, name) in enumerate(row):
+            places[name] = width(column), top - height
+        y = top + CHANNEL
+    return places, width(columns), max(area / width(columns), y)
 
 
-def macro_settings(instances, aspect_ratio):
-    """Return LibreLane settings for the macros."""
+def macro_settings(instances, places):
+    """Return LibreLane settings for the macros, with their places."""
     files = "pdk_dir::libs.ref/gf180mcu_fd_ip_sram"
-    places = place(instances, aspect_ratio)
     text = """
-# SRAM macros from the process files. No layout with SRAM has been run yet, so
-# take these settings as a starting point. The macros' pins are on their lower
-# edge, so they are flipped to face the cells above.
+# SRAM macros from the process files. Their pins are on their lower edge, so they
+# are flipped to face the cells above.
 PDN_CFG: dir::pdn.tcl
 PDN_MACRO_CONNECTIONS: [".*u_sram VDD VSS VDD VSS"]
+# Magic's rules don't fit the inside of the macros, so it finds thousands of
+# errors there. scripts/check_layout.py leaves out those, and counts all others.
+ERROR_ON_MAGIC_DRC: false
+# Magic's file has several top cells, and LibreLane needs a file with one.
+PRIMARY_GDSII_STREAMOUT_TOOL: klayout
+# A macro's clock pin is as large a load as 100 registers. So no two of them share
+# a clock buffer, unless they are this close.
+CTS_MACRO_CLUSTERING_SIZE: 2
+CTS_MACRO_CLUSTERING_MAX_DIAMETER: 150
 MACROS:
 """
     for words, names in instances.items():
