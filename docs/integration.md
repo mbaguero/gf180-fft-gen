@@ -101,7 +101,27 @@ iverilog -g2005 -DFUNCTIONAL -o test/netlist_tb test/fft64_tb.v runs/local/final
 vvp test/netlist_tb
 ```
 
-To include the delays, run this project's own check. It puts the delays of all cells and wires from LibreLane's results into the netlist and runs the testbench in the slowest and the fastest corner. It also reports data that reaches a register too late or too soon. For 64 points it takes about a minute:
+### With real delays
+
+The layout also gives the delay of every cell and wire, as one SDF file for each of the nine corners. The testbench reads such a file with `$sdf_annotate` if you define `SDF`. In Icarus Verilog this needs version 13 or later, because older ones leave out the wires. From the repository's main folder:
+
+```
+FFT=build/fft64
+CORNER=max_ss_125C_4v50
+python3 -m gf180fft.annotate $FFT/runs/local/final/nl/fft64.nl.v \
+  $FFT/runs/local/final/sdf/$CORNER/fft64__$CORNER.sdf $MODELS/primitives.v $MODELS/gf180mcu_fd_sc_mcu7t5v0.v \
+  --output $FFT/timed
+cd $FFT
+iverilog -g2005 -gspecify -ginterconnect -Tmax -DSDF='"timed/delays.sdf"' -o test/timed_tb \
+  test/fft64_tb.v timed/netlist.v timed/cells.v
+vvp test/timed_tb
+```
+
+`max_ss_125C_4v50` is the slowest corner. For the fastest one, use `min_ff_n40C_5v50` and `-Tmin`. For 64 points this takes about a minute. The time grows quickly with the size of the FFT.
+
+`gf180fft.annotate` prepares three files, because Icarus can't use the original ones as they are. In the netlist and the SDF file, it replaces names that contain dots or brackets, such as `u_stage0.g_line[3].u_gate`. In the foundry's models, it writes the timing paths in a form that Icarus can read. It changes no delay, but where one depends on the level of another input, both cases get the full range, and `-Tmax` or `-Tmin` picks from it. With SRAM, add the foundry's models of the macros to the command. Other simulators should take the original files, but this project hasn't tried any.
+
+Icarus doesn't check setup and hold times. This project's own check does. It runs the same testbench in all nine corners and reports data that reaches a register too late or too soon. For 64 points it takes a few minutes:
 
 ```
 PDK_ROOT=<folder with gf180mcuD> FFT_FOLDER=build/fft64 FFT_NETLIST=build/fft64/runs/local/final/nl/fft64.nl.v \
@@ -165,7 +185,7 @@ Delay lines of 16 samples or more are made of latches. A flip-flop holds two lat
 Two things in the folder belong to them, and your own flow needs both:
 
 - `clock_gate.v` builds their clock gates from the foundry's cell. Synthesis makes such gates for flip-flops, but not for latches.
-- The last lines of `fft64.sdc` say how long data may take to reach a latch. The latches are open while the clock is high, but none takes its data from one that opens in the same cycle. Timing analysis can't know that. Without those lines it follows a sample through several latches at once, and reports errors that aren't there. The [simulation with delays](#simulate-the-fft) needs no such rule. The finished layouts pass it with a clock that is high for only 40% of its period.
+- The last lines of `fft64.sdc` say how long data may take to reach a latch. The latches are open while the clock is high, but none takes its data from one that opens in the same cycle. Timing analysis can't know that. Without those lines it follows a sample through several latches at once, and reports errors that aren't there. The [simulation with delays](#with-real-delays) needs no such rule. The finished layouts pass it with a clock that is high for only 40% of its period.
 
 `--latches off` uses flip-flops everywhere. Choose it for an FPGA, or if your tools can't handle latches.
 
@@ -218,6 +238,7 @@ A block for a faster clock is hardly larger, but it takes more power. The projec
 | `vh/fft64.vh` | The module's ports, with the power pins |
 | `nl/fft64.nl.v` | The netlist, for simulation and timing. `pnl/` holds one with power pins |
 | `spef/` | The wires' resistance and capacitance, for timing |
+| `sdf/` | The delays of all cells and wires in each corner, to [simulate the netlist](#with-real-delays) |
 | `lib/` | Timing at the ports in each corner, for tools that don't use the netlist |
 | `metrics.json` | Area, timing and errors, as numbers |
 | `power.json` | Only in a release, or after you [estimate the power](#power): the results of that |
