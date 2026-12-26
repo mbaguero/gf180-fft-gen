@@ -551,7 +551,7 @@ def generate(config: Config, output, clock_mhz=40.0, sram="auto", latches="auto"
         (output / "clock_gate.v").write_text(CLOCK_GATE)
     (output / "test").mkdir()
     held = config.points - 1 + sum(reorder_delays(config))
-    for file, text in testbench(config, name, held, bool(macros)).items():
+    for file, text in testbench(config, name, held, bool(macros), clock_mhz).items():
         (output / "test" / file).write_text(text)
     summary = {
         "module": name,

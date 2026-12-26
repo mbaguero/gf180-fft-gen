@@ -1,0 +1,158 @@
+"""Prepare a finished netlist for a simulation in Icarus Verilog with the delays in an SDF file.
+
+    python3 -m gf180fft.annotate NETLIST SDF MODELS... --output FOLDER
+
+Icarus can't use these files as they come from LibreLane and the foundry:
+
+- It splits the name of a cell at every dot, also where a dot is part of the name.
+- It passes over delays with a condition, and if two lines give delays for the
+  same pins, it keeps only the last one.
+- It searches all cells for each delay. More than half of them only fill the space
+  between the others, and most wires have a delay of 0.000 ns.
+- It doesn't know all the kinds of timing path in the foundry's models.
+
+So this writes copies to FOLDER. In netlist.v and delays.sdf, names have letters,
+digits and underscores only, and cells without a function are left out. delays.sdf has one line for each path through a cell,
+with the smallest and the largest delay among its lines, and one for each wire
+with a delay. In cells.v, each model has the paths that the SDF file has delays
+for. Its logic stays as it is.
+
+Compile them with -gspecify and -ginterconnect, and with -Tmax for the largest
+delays or -Tmin for the smallest. This needs Icarus 13, because older versions
+leave out the delays of the wires. Icarus never checks setup and hold times.
+"""
+
+import argparse
+import re
+from pathlib import Path
+
+# An escaped name in an SDF file, such as u_a\.b\[3\], and then perhaps a pin, such as .Z or .A[3]
+PLACE = re.compile(r"((?:\\.|[^\\.])+)((?:\.[\w\[\]]+)?)")
+FILLER = re.compile(r"^ *\w+__(?:fill\w*|endcap|antenna) \\?(\S+) [^;]*;\n", re.M)
+LINE = re.compile(
+    r'\(CELLTYPE "(?P<kind>\w+)"\)'
+    r"|\(INSTANCE (?P<cell>\S+)\)"
+    r"|\(INTERCONNECT (?P<start>\S+) (?P<end>\S+) (?P<wire>[^\n]*)\)"
+    r"|\(IOPATH (?:\(\w+ (?P<edge>\w+)\)|(?P<input>\S+)) (?P<output>\S+) \((?P<rise>[^)]*)\) \((?P<fall>[^)]*)\)"
+)
+
+
+def plain_names(netlist):
+    """Return a plain name for each escaped one in a netlist, as {r"u_a.b[3]": "u_a_b_3_"}."""
+    taken = set(re.findall(r"\w+", netlist))
+    names = {}
+    for name in dict.fromkeys(re.findall(r"\\(\S+)", netlist)):
+        plain = re.sub(r"\W", "_", name)
+        while plain in taken:
+            plain += "_"
+        taken.add(plain)
+        names[name] = plain
+    return names
+
+
+def rename(place, names):
+    """Return a cell from an SDF file, and perhaps its pin, with the cell's plain name."""
+    if "\\" not in place:
+        return place
+    name, pin = PLACE.fullmatch(place).groups()
+    return names[re.sub(r"\\(.)", r"\1", name)] + pin
+
+
+def read_sdf(text, names, fillers):
+    """Return the wires, [(start, end, delays)], and {cell: (kind, {(input, output): (rises, falls)})}."""
+    if "(TIMESCALE 1ns)" not in text or "(DIVIDER .)" not in text:
+        raise ValueError("expected times in ns and names with dots")
+    wires, cells = [], {}
+    for line in LINE.finditer(text):
+        if line["kind"]:
+            kind = line["kind"]
+        elif line["cell"]:
+            paths = {}
+            cells[rename(line["cell"], names)] = kind, paths
+        elif line["wire"]:
+            start, end = rename(line["start"], names), rename(line["end"], names)
+            if re.search("[1-9]", line["wire"]) and end.rpartition(".")[0] not in fillers:
+                wires.append((start, end, line["wire"]))
+        else:
+            # The foundry's SRAM macros have the same delay for each bit of an output.
+            pins = line["edge"] or line["input"], line["output"].partition("[")[0]
+            for values, key in zip(paths.setdefault(pins, ([], [])), ("rise", "fall")):
+                values += map(float, filter(None, line[key].split(":")))
+    return wires, cells
+
+
+def write_sdf(design, wires, cells):
+    def span(values):
+        return f"({min(values)}:{min(values)}:{max(values)})" if values else "()"
+
+    lines = [
+        "(DELAYFILE", ' (SDFVERSION "3.0")', " (DIVIDER .)", " (TIMESCALE 1ns)",
+        " (CELL", f'  (CELLTYPE "{design}")', "  (INSTANCE)", "  (DELAY (ABSOLUTE",
+        *(f"   (INTERCONNECT {start} {end} {delays})" for start, end, delays in wires), "  ))", " )",
+    ]
+    for cell, (kind, paths) in cells.items():
+        if paths:
+            lines += [" (CELL", f'  (CELLTYPE "{kind}")', f"  (INSTANCE {cell})", "  (DELAY (ABSOLUTE"]
+            lines += [f"   (IOPATH {start} {end} {span(rises)} {span(falls)})" for (start, end), (rises, falls) in paths.items()]
+            lines += ["  ))", " )"]
+    return "\n".join([*lines, ")\n"])
+
+
+def in_ns(model):
+    """Return the text of a model file with all times in ns.
+
+    Icarus takes each delay in an SDF file as a multiple of the time unit of some
+    model. The foundry's SRAM macros have ps, so their own delays need a new unit.
+    """
+    if re.search(r"^`timescale 1 ?ps", model, re.M):
+        model = re.sub(r"#(\w+)", r"#(\1 / 1000.0)", model)
+    return "`timescale 1ns / 1ps\n" + re.sub(r"^`timescale.*", "", model, flags=re.M)
+
+
+def write_models(models, cells):
+    """Return the foundry's models with one timing path for each input and output that have delays."""
+    paths = {}
+    for kind, found in cells.values():
+        paths.setdefault(kind, {}).update(found)
+
+    def with_paths(model):
+        lines = [f"({start} *> {end}) = 0;" for start, end in paths.get(model[1], {})]
+
+        def replace(specify):
+            paths.pop(model[1], None)
+            # The model of an SRAM macro uses some of these constants for its logic.
+            kept = re.findall(r"\bspecparam\b[^;]*;", specify[0])
+            return "\n    ".join(["specify", *kept, *lines]) + "\n  endspecify"
+
+        return re.sub(r"\bspecify\b.*?\bendspecify\b", replace, model[0], flags=re.S)
+
+    text = re.sub(r"^module (\w+).*?^endmodule\b", with_paths, "\n".join(map(in_ns, models)), flags=re.M | re.S)
+    missing = [kind for kind, found in paths.items() if found]
+    if missing:
+        raise ValueError(f"no models with timing paths for {', '.join(sorted(missing))}")
+    return text
+
+
+def main(netlist, sdf, models, output):
+    netlist = netlist.read_text()
+    names = plain_names(netlist)
+    fillers = {names.get(cell, cell) for cell in FILLER.findall(netlist)}
+    wires, cells = read_sdf(sdf.read_text(), names, fillers)
+    design = re.search(r'\(DESIGN "(\w+)"\)', sdf.read_text())[1]
+    files = {
+        "netlist.v": re.sub(r"\\(\S+)", lambda name: names[name[1]], FILLER.sub("", netlist)),
+        "cells.v": write_models([file.read_text() for file in models], cells),
+        "delays.sdf": write_sdf(design, wires, cells),
+    }
+    output.mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        (output / name).write_text(text)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("netlist", type=Path)
+    parser.add_argument("sdf", type=Path)
+    parser.add_argument("models", type=Path, nargs="+")
+    parser.add_argument("--output", type=Path, required=True)
+    main(**vars(parser.parse_args()))

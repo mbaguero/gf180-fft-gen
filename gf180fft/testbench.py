@@ -26,7 +26,7 @@ def frames_to_try(config):
     return [impulse, tone, frame(loud), frame(noise), frame(loud), frame(noise), frame(noise)]
 
 
-def testbench(config, name, held, with_sram):
+def testbench(config, name, held, with_sram, clock_mhz):
     """Return {file name: text}. The FFT gives its results once `held` more samples have gone in."""
     zeros = [(0, 0)] * config.points
     frames = frames_to_try(config)
@@ -48,14 +48,16 @@ def testbench(config, name, held, with_sram):
 //   iverilog -g2005 -o test/{name}_tb test/{name}_tb.v rtl/*.v{" stubs/*.v" if with_sram else ""}
 //   vvp test/{name}_tb
 //
-// To test a netlist, put it and the models of its cells in place of rtl/*.v.
+// To test a netlist, put it and the models of its cells in place of rtl/*.v. If
+// SDF is defined as the name of an SDF file, the netlist gets its delays.
 `timescale 1ns / 1ps
 `default_nettype none
 
 module {name}_tb;
 
     parameter FOLDER = "test"; // that holds the test data
-    parameter PERIOD = 25;     // of the clock, in ns
+    parameter PERIOD = {1000 / clock_mhz:g}; // of the clock, in ns
+    parameter HIGH   = 0.5; // the part of its period for which the clock is high
 
     localparam POINTS  = {config.points};
     localparam WIDTH   = {config.width};
@@ -74,9 +76,12 @@ module {name}_tb;
     wire             i_ready, o_valid, o_first;
     wire [WIDTH-1:0] o_re, o_im;
 
-    // The FFT's clock edge comes 1 ns after the one below. So the testbench
-    // reads every signal just before it, and changes the inputs just after it.
-    wire #1 fft_clk = clk;
+    // The FFT's clock comes a fifth of a period after the one below. That is when
+    // the testbench reads the outputs. It changes the inputs a fifth after the FFT's
+    // clock. So a netlist gets the times that its timing constraints promise.
+    localparam MARGIN = PERIOD / 5.0;
+    reg fft_clk = 1'b0;
+    always @(clk) fft_clk <= #MARGIN clk;
 
     {name} u_fft (
         .clk    (fft_clk),
@@ -92,18 +97,25 @@ module {name}_tb;
         .o_im   (o_im)
     );
 
+`ifdef SDF
+    initial $sdf_annotate(`SDF, u_fft);
+`endif
+
     integer taken = 0, given = 0, wrong = 0; // samples, results, and those that differ
     integer waited = 0;                      // clocks since anything moved
     integer seed = 1, send_left = 0, receive_left = 0;
     reg     sends = 1'b0, receives = 1'b0;
 
-    always #(PERIOD / 2.0) clk = ~clk;
+    always begin
+        #((1 - HIGH) * PERIOD) clk = 1'b1;
+        #(HIGH * PERIOD) clk = 1'b0;
+    end
 
     initial begin
         $readmemh({{FOLDER, "/samples.hex"}}, samples);
         $readmemh({{FOLDER, "/results.hex"}}, results);
         repeat (2) @(posedge clk);
-        rst <= #2 1'b0;
+        rst <= #(2 * MARGIN) 1'b0;
     end
 
     always @(posedge clk) if (!rst) begin
@@ -140,10 +152,10 @@ module {name}_tb;
 
         // A sample that the FFT hasn't taken yet must stay.
         if (~i_valid | i_ready) begin
-            i_valid <= #2 sends && taken < SAMPLES;
-            if (taken < SAMPLES) {{i_re, i_im}} <= #2 samples[taken];
+            i_valid <= #(2 * MARGIN) sends && taken < SAMPLES;
+            if (taken < SAMPLES) {{i_re, i_im}} <= #(2 * MARGIN) samples[taken];
         end
-        o_ready <= #2 receives;
+        o_ready <= #(2 * MARGIN) receives;
 
         if (given == RESULTS || waited > 1000) begin
             if (given == RESULTS && wrong == 0) $display("PASS: all %0d results match", RESULTS);
