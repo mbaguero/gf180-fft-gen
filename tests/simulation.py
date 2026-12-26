@@ -31,7 +31,7 @@ def complaints(output):
     return [line for line in output.splitlines() if "ERROR" in line or "WARNING" in line]
 
 
-def simulate(sources, toplevel, test_module, build_dir, defines=None, env=None):
+def simulate(sources, toplevel, test_module, build_dir, defines=None, env=None, parameters=None):
     """Return (tests run, tests failed). At least one test counts as failed if an SRAM model complains."""
     runner = get_runner("icarus")
     runner.build(
@@ -39,6 +39,7 @@ def simulate(sources, toplevel, test_module, build_dir, defines=None, env=None):
         hdl_toplevel=toplevel,
         build_dir=build_dir,
         defines=defines or {},
+        parameters=parameters or {},
         timescale=("1ns", "1ps"),
         always=True,
     )
