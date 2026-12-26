@@ -101,6 +101,13 @@ iverilog -g2005 -DFUNCTIONAL -o test/netlist_tb test/fft64_tb.v runs/local/final
 vvp test/netlist_tb
 ```
 
+To include the delays, run this project's own check. It puts the delays of all cells and wires from LibreLane's results into the netlist and runs the testbench in the slowest and the fastest corner. It also reports data that reaches a register too late or too soon. For 64 points it takes about a minute:
+
+```
+PDK_ROOT=<folder with gf180mcuD> FFT_FOLDER=build/fft64 FFT_NETLIST=build/fft64/runs/local/final/nl/fft64.nl.v \
+  python3 -m pytest tests/test_delays.py -k finished
+```
+
 ## Example
 
 [examples/fft_autoflush.v](../examples/fft_autoflush.v) follows all of these rules. It wraps a 64-point FFT and has the same ports, plus one that says which frequency each result belongs to. When the sender pauses after a frame, it flushes the FFT in the second way, so the last results come out by themselves. It also takes its reset from a pin.
@@ -158,7 +165,7 @@ Delay lines of 16 samples or more are made of latches. A flip-flop holds two lat
 Two things in the folder belong to them, and your own flow needs both:
 
 - `clock_gate.v` builds their clock gates from the foundry's cell. Synthesis makes such gates for flip-flops, but not for latches.
-- The last lines of `fft64.sdc` say how long data may take to reach a latch. The latches are open while the clock is high, but none takes its data from one that opens in the same cycle. Timing analysis can't know that. Without those lines it follows a sample through several latches at once, and reports errors that aren't there.
+- The last lines of `fft64.sdc` say how long data may take to reach a latch. The latches are open while the clock is high, but none takes its data from one that opens in the same cycle. Timing analysis can't know that. Without those lines it follows a sample through several latches at once, and reports errors that aren't there. The [simulation with delays](#simulate-the-fft) needs no such rule. The finished layouts pass it with a clock that is high for only 40% of its period.
 
 `--latches off` uses flip-flops everywhere. Choose it for an FPGA, or if your tools can't handle latches.
 
