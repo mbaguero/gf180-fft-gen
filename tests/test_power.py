@@ -76,9 +76,9 @@ LAYOUT = """\
 UNITS DISTANCE MICRONS 2000 ;
 DIEAREA ( 0 0 ) ( 800000 {height} ) ;
 VIAS 3 ;
-    - via1_2_small + VIARULE Via1_GEN_HH + CUTSIZE 520 520  + LAYERS Metal1 Via1 Metal2  + ROWCOL 1 3  ;
-    - via3_4_large + VIARULE Via3_GEN_HH + CUTSIZE 520 520  + LAYERS Metal3 Via3 Metal4  + ROWCOL 4 3  ;
-    - via3_4_unused + VIARULE Via3_GEN_HH + CUTSIZE 520 520  + LAYERS Metal3 Via3 Metal4  + ROWCOL 1 1  ;
+    - via1_2_small + VIARULE Via1_GEN_HH + CUTSIZE 520 520  + LAYERS Metal1 Via1 Metal2  + CUTSPACING 520 520  + ENCLOSURE 100 40  + ROWCOL 1 3  ;
+    - via3_4_large + VIARULE Via3_GEN_HH + CUTSIZE 520 520  + LAYERS Metal3 Via3 Metal4  + CUTSPACING 520 760  + ENCLOSURE 100 40  + ROWCOL 2 3  ;
+    - via3_4_single + VIARULE Via3_GEN_HH + CUTSIZE 520 520  + LAYERS Metal3 Via3 Metal4  + CUTSPACING 520 520  + ENCLOSURE 100 40  ;
 END VIAS
 PINS 1 ;
     - VDD + NET VDD + SPECIAL + DIRECTION INOUT + USE POWER ;
@@ -92,6 +92,7 @@ SPECIALNETS 2 ;
       NEW Metal4 3200 + SHAPE STRIPE ( 372320 30160 ) ( * 600000 ) ;
     - VSS ( PIN VSS ) ( * VSS ) + USE GROUND
       + ROUTED Metal1 1200 + SHAPE FOLLOWPIN ( 13440 39200 ) ( 786240 39200 )
+      NEW Metal3 0 + SHAPE STRIPE ( 71720 39200 ) via3_4_single
       NEW Metal4 {width} + SHAPE STRIPE ( 71720 30160 ) ( 71720 600000 ) ;
 END SPECIALNETS
 """
@@ -99,14 +100,19 @@ END SPECIALNETS
 
 def test_read_grid():
     grid = power.read_grid(LAYOUT.format(height=630000, width=4000))
-    assert grid == (315, {"VDD": [32.56, 186.16], "VSS": [35.86]}, {"Metal1": 0.6, "Metal4": 1.6}, 3)
+    cuts = {
+        ("VDD", "Metal1"): [(32.04, 15.68), (32.56, 15.68), (33.08, 15.68)],
+        ("VDD", "Metal3"): [(x, y) for y in (15.36, 16.0) for x in (32.04, 32.56, 33.08)],
+        ("VSS", "Metal3"): [(35.86, 19.6)],
+    }
+    assert grid == (315, {"VDD": [32.56, 186.16], "VSS": [35.86]}, {"Metal1": 0.6, "Metal4": 1.6}, cuts)
     with pytest.raises(ValueError, match="Metal5"):
         power.read_grid(LAYOUT.format(height=630000, width=4000).replace("Metal4 4000", "Metal5 4000"))
 
 
 @pytest.mark.parametrize("height", [100, 299.9, 300.1, 781, 2662.71])
 def test_block_is_fed_as_far_apart_as_allowed(height):
-    points = power.feeds(power.Grid(height, {"VDD": [10, 160], "VSS": [15]}, {}, 3), "VDD")
+    points = power.feeds(power.Grid(height, {"VDD": [10, 160], "VSS": [15]}, {}, {}), "VDD")
     assert {x for x, _ in points} == {10, 160}
     places = [y for x, y in points if x == 10]
     # From the lower edge to the first, half way from each to the next, and from the last to the upper edge
@@ -117,17 +123,29 @@ def test_block_is_fed_as_far_apart_as_allowed(height):
 
 
 def test_currents_are_compared_with_the_limits():
-    grid = power.Grid(315, {}, {"Metal1": 0.6, "Metal4": 1.6}, 3)
+    cuts = {("VDD", "Metal1"): [(4.5, 7.5), (5.0, 7.5), (5.5, 7.5)], ("VSS", "Metal3"): [(5.0, 0.4 * y) for y in range(30)]}
+    grid = power.Grid(315, {}, {"Metal1": 0.6, "Metal4": 1.6}, cuts)
 
-    def piece(lower, upper, current):
-        return {"Node0 Layer": lower, "Node1 Layer": upper, "Current": current}
+    def piece(layer0, layer1, current, place0=("4.8", "7.5"), place1=("5.0", "7.5")):
+        keys = ("Node0 Layer", "Node0 X location", "Node0 Y location", "Node1 Layer", "Node1 X location", "Node1 Y location")
+        return {**dict(zip(keys, (layer0, *place0, layer1, *place1))), "Current": current}
 
-    shares = power.loads(grid, [
-        piece("Metal1", "Metal1", "1.000e-05"), piece("Metal1", "Metal1", "-2.010e-04"), piece("Metal1", "Metal2", "5.400e-05"),
-        piece("Metal2", "Metal2", "9.000e-01"), piece("Metal4", "Metal4", "1.072e-03"),
-    ])
-    # The foundry allows 0.402 mA in the rails, 1.072 mA in the straps and 0.54 mA in the vias.
-    assert shares == pytest.approx({"Metal1": 0.55, "Metal4": 1.1, "vias": 0.11})
+    wires = [
+        piece("Metal1", "Metal1", "1.000e-05"), piece("Metal1", "Metal1", "-2.010e-04"), piece("Metal2", "Metal2", "9.000e-01"),
+        piece("Metal4", "Metal4", "1.072e-03"),
+    ]
+    # The foundry allows 0.402 mA in the rails, 1.072 mA in the straps, and 0.54 mA in the small via.
+    small = piece("Metal1", "Metal2", "5.400e-05")
+    assert power.loads(grid, {"VDD": [*wires, small]}) == pytest.approx({"Metal1": 0.55, "Metal4": 1.1, "vias": 0.11})
+    # OpenROAD's first two pieces of the large one have 10 and 20 cuts. The third one is nearest to none and joins the second.
+    ends = [("-0.900e-03", (5, 2.0)), ("1.700e-03", (5, 5.8)), ("1.000e-03", (7.5, 5.8))]
+    large = [piece("Metal4", "Metal3", current, end, (9, 9)) for current, end in ends]
+    both = {"VDD": [*wires, small], "VSS": large}
+    assert power.loads(grid, both) == pytest.approx({"Metal1": 0.55, "Metal4": 1.1, "vias": 0.825})
+    with pytest.raises(ValueError, match="no cuts for"):
+        power.loads(grid, {"VDD": [piece("Metal2", "Metal3", "1.000e-05")]})
+    with pytest.raises(ValueError, match="no current for"):
+        power.loads(grid, {"VSS": large[:1]})
 
 
 def switching(path):
