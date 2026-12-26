@@ -348,9 +348,6 @@ DIE_AREA: [0, 0, {width:.2f}, {height:.2f}]"""
 RT_MAX_LAYER: Metal5
 ROUTING_OBSTRUCTIONS: [[Metal5, 0, 0, {width:.2f}, {height:.2f}]]"""
     sources = "\n".join(f"- dir::rtl/{module}.v" for module in modules)
-    # Faster clocks and SRAM macros take more current than the kit's own straps of
-    # 1.6 um may carry.
-    strap_width = 3.2 if clock_mhz > 40 or macros else 1.6
     # The multipliers of wider words are too slow for more. The repair would still
     # try, and enlarge so many gates that other nets become too slow.
     setup_margin = 1.5 if config.width + config.twiddle_width <= 40 else 0.5
@@ -387,7 +384,9 @@ SIGNOFF_SDC_FILE: dir::{name}.sdc
 
 {size}
 PL_TARGET_DENSITY_PCT: {100 * utilization(lines) + 10:g}
-PDN_VWIDTH: {strap_width} # um, for the power straps on Metal4
+# The power straps on Metal4, in um. The kit's own ones are 1.6 um wide, and can
+# only just carry the current at 40 MHz.
+PDN_VWIDTH: 3.2
 # Leave the top metal to the chip that uses the finished block, for power straps
 # and wires that cross it.
 PDN_MULTILAYER: false

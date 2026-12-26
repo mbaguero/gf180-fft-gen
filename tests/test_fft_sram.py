@@ -259,7 +259,12 @@ def test_command_line(tmp_path):
     assert generate_with("always").stderr == "gf180fft: sram must be auto, off or a number of samples from 5\n"
 
 
-@pytest.mark.parametrize("options,width", [({}, "1.6"), ({"clock_mhz": 41}, "3.2"), ({"sram": 8}, "3.2")], ids=str)
-def test_power_straps_are_wide_enough(tmp_path, options, width):
+@pytest.mark.parametrize("options,straps", [
+    ({}, "PDN_VWIDTH: 3.2"),
+    ({"clock_mhz": 60}, "PDN_VWIDTH: 3.2"),
+    ({"sram": 8}, "PDN_VWIDTH: 3.2 PDN_VPITCH: 76.8"),
+], ids=str)
+def test_power_straps_are_strong_enough(tmp_path, options, straps):
     generate(Config(16), tmp_path, **options)
-    assert f"\nPDN_VWIDTH: {width} " in (tmp_path / "config.yaml").read_text()
+    settings = (tmp_path / "config.yaml").read_text()
+    assert " ".join(re.findall(r"^PDN_V.*: [\d.]+", settings, re.MULTILINE)) == straps
