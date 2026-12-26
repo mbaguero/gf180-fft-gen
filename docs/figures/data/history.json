@@ -94,5 +94,29 @@
     "cells_um2": 657539,
     "setup_ns": 1.88896,
     "hold_ns": 0.11188
+  },
+  {
+    "change": "fewer detours",
+    "pull_request": 32,
+    "job": "https://github.com/mbaguero/gf180-fft-gen/actions/runs/51860220783/job/160333220950",
+    "commit": "fd11e4f1649b80f3f8ff5bde74300efcaba07940",
+    "finished": "2026-12-25T23:25:18Z",
+    "clean": true,
+    "block_um2": 1080040,
+    "cells_um2": 643352,
+    "setup_ns": 2.06778,
+    "hold_ns": 0.10518
+  },
+  {
+    "change": "latches",
+    "pull_request": 33,
+    "job": "https://github.com/mbaguero/gf180-fft-gen/actions/runs/51864923373/job/160348450054",
+    "commit": "089c4fe0fddfcc2982e23fc6f8c73d9baed64d18",
+    "finished": "2026-12-26T00:00:12Z",
+    "clean": true,
+    "block_um2": 924833,
+    "cells_um2": 625803,
+    "setup_ns": 2.49021,
+    "hold_ns": 0.11638
   }
 ]

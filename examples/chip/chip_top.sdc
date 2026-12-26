@@ -36,3 +36,7 @@ set_max_transition $::env(MAX_TRANSITION_CONSTRAINT) [current_design]
 foreach kind {a b clkinv d f h inv l m n o s t x} {
     set_max_capacitance $::env(MAX_CAPACITANCE_CONSTRAINT) gf180mcu_fd_sc_mcu7t5v0__${kind}*
 }
+
+# The latches in the FFT's delay lines, as in fft64.sdc.
+set latches [get_cells -hierarchical -filter "ref_name=~gf180mcu_fd_sc_mcu7t5v0__latq_*"]
+set_max_delay [expr {0.3 * $::env(CLOCK_PERIOD)}] -to $latches

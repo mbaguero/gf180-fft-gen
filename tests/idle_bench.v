@@ -1,5 +1,6 @@
-// Runs a 16-point FFT, and then gives it no more samples while its data pins keep
-// changing. `test_idle.py` replaces the design by a netlist with clock gates.
+// Runs an FFT, named by the macro FFT, and then gives it no more samples while its
+// data pins keep changing. `test_idle.py` replaces the design by a netlist with
+// clock gates.
 `default_nettype none
 `timescale 1ns / 1ps
 
@@ -13,7 +14,7 @@ module idle_bench;
     wire        i_ready, o_valid, o_first;
     wire [15:0] o_re, o_im;
 
-    fft16 u_fft (
+    `FFT u_fft (
         .clk    (clk),
         .rst    (rst),
         .i_valid(i_valid),

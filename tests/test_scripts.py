@@ -113,20 +113,22 @@ def test_truncated_file_list_needs_approval():
 
 def test_nightly_seed_replays_the_same_run():
     assert nightly.draw(7, 20) == nightly.draw(7, 20) != nightly.draw(8, 20)
-    assert {config.points for config, _ in nightly.draw(7, 7)} == set(nightly.SIZES)
-    assert {config.natural_order for config, _ in nightly.draw(7, 7)} == {False, True}
+    configs, latches, _ = zip(*nightly.draw(7, 7))
+    assert {config.points for config in configs} == set(nightly.SIZES)
+    assert {config.natural_order for config in configs} == {False, True}
+    assert set(latches) == {"auto", "off"}
 
 
 def test_nightly_reports_a_broken_design(monkeypatch):
-    def broken(config, folder):
-        files = generate(config, folder)
+    def broken(config, folder, latches):
+        files = generate(config, folder, latches=latches)
         path = next(file for file in files if file.stem == "gf180fft_slice")
         source = path.read_text()
         assert "full ? spare : i_data" in source
         path.write_text(source.replace("full ? spare : i_data", "full ? ~spare : i_data"))
         return files
 
-    case = (Config(16), 1)
+    case = (Config(16), "auto", 1)
     assert nightly.run_case(case) is None
     monkeypatch.setattr(nightly, "generate", broken)
     assert "tests failed" in nightly.run_case(case)

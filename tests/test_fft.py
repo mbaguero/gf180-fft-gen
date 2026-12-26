@@ -55,6 +55,11 @@ SEEDED_BUGS = [
     ("rotator_sum_overflows", "gf180fft_rotator", "{i_re[WIDTH-1], i_re} + {i_im[WIDTH-1], i_im}",
      "$signed({i_re + i_im})"),
     ("short_delay", "gf180fft_delay", "words[WIDTH*(DEPTH+1)-1 -: WIDTH]", "words[WIDTH*2-1 -: WIDTH]"),
+    ("latches_too_short", "gf180fft_delay", "(\n                .WIDTH(WIDTH),\n                .DEPTH(DEPTH)",
+     "(\n                .WIDTH(WIDTH),\n                .DEPTH(DEPTH - 1)"),
+    ("delay_never_resets", "gf180fft_butterfly", ".rst   (rst)", ".rst   (1'b0)"),
+    ("delay_resets_too_long", "gf180fft_butterfly", ".rst   (rst)", ".rst   (rst | (~primed & count < 2))"),
+    ("reorder_never_resets_delay", "gf180fft_reorder", ".rst   (rst)", ".rst   (1'b0)"),
     ("ignores_receiver", "gf180fft_slice", "~o_valid | o_ready", "1'b1"),
     ("never_stops_sender", "gf180fft_slice", "i_ready <= ~next_full", "i_ready <= 1'b1"),
     ("half_speed", "gf180fft_slice", "i_ready <= ~next_full", "i_ready <= ~next_full & ~take"),
@@ -112,6 +117,12 @@ def test_matches_model(tmp_path, config):
     assert run(files, config, tmp_path / "build") == (TEST_COUNT, 0)
 
 
+def test_matches_model_without_latches(tmp_path):
+    config = Config(64, natural_order=True)
+    files = generate(config, tmp_path / "design", latches="off")
+    assert run(files, config, tmp_path / "build") == (TEST_COUNT, 0)
+
+
 @pytest.mark.parametrize("name,module,old,new", SEEDED_BUGS, ids=[bug[0] for bug in SEEDED_BUGS])
 def test_seeded_bug_is_caught(tmp_path, name, module, old, new):
     config = Config(64, natural_order=module == "gf180fft_reorder")
@@ -135,11 +146,12 @@ def test_twiddle_sums_fit(width):
             assert -limit <= im + re < limit
 
 
+@pytest.mark.parametrize("latches", ["auto", "off"])
 @pytest.mark.parametrize("natural_order", [False, True])
 @pytest.mark.parametrize("points", [16, 32, 64, 128, 256, 512, 1024])
-def test_lint(tmp_path, points, natural_order):
+def test_lint(tmp_path, points, natural_order, latches):
     config = Config(points, natural_order=natural_order)
-    files = generate(config, tmp_path)
+    files = generate(config, tmp_path, latches=latches)
     files += stand_ins(files)
     subprocess.run(
         ["verilator", "--lint-only", "-Wall", "--top-module", module_name(config), *map(str, files)], check=True
@@ -158,9 +170,10 @@ def measure_cost(files, config, folder):
     multipliers = [name for name in bits if re.fullmatch(r"u_stage\d+\.u_shared\.o_p", name)]
     lines = sorted(
         (int(match[1]), bits[name], bits[f"u_stage{match[1]}.u_delay.i_data"])
-        for name in bits if (match := re.fullmatch(r"u_stage(\d+)\.u_delay\.shift", name))
+        for name in bits if (match := re.fullmatch(r"u_stage(\d+)\.u_delay\.g_registers\.shift", name))
     )
-    reorder_bits = sum(bits[name] for name in bits if re.fullmatch(r"u_stage\d+\.g_swap\[\d+\]\.u_delay\.shift", name))
+    reorder = r"u_stage\d+\.g_swap\[\d+\]\.u_delay\.g_registers\.shift"
+    reorder_bits = sum(bits[name] for name in bits if re.fullmatch(reorder, name))
     return (
         len(multipliers), [stored // width for _, stored, width in lines], sum(stored for _, stored, _ in lines),
         reorder_bits,
@@ -170,7 +183,7 @@ def measure_cost(files, config, folder):
 @pytest.mark.parametrize("config,multipliers,delays,delay_bits,reorder_bits", COSTS, ids=[str(cost[0]) for cost in COSTS])
 def test_summary_reports_cost(tmp_path, config, multipliers, delays, delay_bits, reorder_bits):
     # This finds delay lines by their flip-flops. `test_fft_sram.py` looks at the others.
-    files = generate(config, tmp_path, sram="off")
+    files = generate(config, tmp_path, sram="off", latches="off")
     summary = json.loads((tmp_path / "summary.json").read_text())
     reported = tuple(
         summary[key] for key in ("complex_multipliers", "stage_delay_samples", "delay_bits", "reorder_bits")

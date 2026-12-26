@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from gf180fft.generate import generate, latency, module_name
+from gf180fft.latches import CONSTRAINTS, SHORTEST
 from model.fft import Config, bit_reverse
 from simulation import simulate
 
@@ -161,6 +162,27 @@ def test_folder(tmp_path):
     assert folders[0] == {name.strip("`/") for name, use in rows if "Only with" not in use}
 
 
+def test_latches(tmp_path):
+    """The guide says which delay lines are made of latches, and which lines and files those need."""
+    text = GUIDE.read_text()
+    assert int(re.search(r"^Delay lines of (\d+) samples or more are made of latches", text, re.M)[1]) == SHORTEST
+    extras = {}
+    for latches in ("auto", "off"):
+        folder = tmp_path / latches
+        generate(Config(64), folder, latches=latches)
+        settings = [line for line in (folder / "config.yaml").read_text().splitlines() if "clock_gate" in line]
+        extras[latches] = settings, (folder / "clock_gate.v").exists(), (folder / "fft64.sdc").read_text()
+    assert extras["auto"][0] == [
+        "- dir::rtl/gf180fft_clock_gate.v", "- gf180fft_clock_gate", "SYNTH_EXTRA_MAPPING_FILE: dir::clock_gate.v"
+    ]
+    assert extras["off"][0] == ["- dir::rtl/gf180fft_clock_gate.v"]
+    assert (extras["auto"][1], extras["off"][1]) == (True, False)
+    assert extras["auto"][2] == extras["off"][2] + CONSTRAINTS
+    # The example chip has the same rule.
+    chip = (ROOT / "examples" / "chip" / "chip_top.sdc").read_text()
+    assert [line for line in CONSTRAINTS.splitlines() if line.startswith("set")] == chip.splitlines()[-2:]
+
+
 def test_layout_settings(tmp_path):
     """The guide's numbers are LibreLane's defaults, so a new release or settings of our own call for a new look."""
     text = GUIDE.read_text()
@@ -174,7 +196,7 @@ def test_layout_settings(tmp_path):
         else:
             assert name.strip("`") not in settings
     assert "The block leaves Metal5 free" in text and "RT_MAX_LAYER: Metal4" in settings
-    generate(Config(1024), tmp_path / "sram")
+    generate(Config(1024), tmp_path / "sram", sram=512)
     assert "Only an FFT with SRAM uses that layer itself" in text
     assert "RT_MAX_LAYER" not in (tmp_path / "sram" / "config.yaml").read_text()
     workflows = "".join(path.read_text() for path in (ROOT / ".github" / "workflows").glob("*.yml"))

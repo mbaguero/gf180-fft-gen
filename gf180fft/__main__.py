@@ -15,12 +15,15 @@ def main():
     parser.add_argument("--sram", type=lambda text: int(text) if text.isdecimal() else text, default="auto", metavar="CHOICE",
                         help="which delay lines go into SRAM macros: auto for those that take less area there, off for none, "
                         "or a number for those of at least that many samples (default: auto)")
+    parser.add_argument("--latches", default="auto", metavar="CHOICE",
+                        help="auto to make other long delay lines of latches, which take less area than flip-flops, "
+                        "or off to use flip-flops (default: auto)")
     parser.add_argument("--clock-mhz", type=float, default=40.0, help="layout clock target (default: 40)")
     parser.add_argument("--output", required=True, help="new or empty folder to write to")
     args = parser.parse_args()
     try:
         config = Config(args.points, args.width, args.twiddle_width, args.inverse, args.natural_order)
-        files = generate(config, args.output, args.clock_mhz, args.sram)
+        files = generate(config, args.output, args.clock_mhz, args.sram, args.latches)
     except ValueError as error:
         sys.exit(f"gf180fft: {error}")
     print(f"Wrote {files[0].stem} to {args.output}")

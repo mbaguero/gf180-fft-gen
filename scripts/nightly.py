@@ -2,8 +2,8 @@
 """Hold randomly chosen FFTs to the reference model.
 
 Pull requests test a fixed set of configurations. This draws from every size,
-width and output order the generator accepts, and a new seed drives the test
-data as well.
+width and output order the generator accepts, with latches in the delay lines and
+without. A new seed drives the test data as well.
 The same seed and count always give the same run:
 
     python3 scripts/nightly.py --seed 123 --count 24
@@ -31,21 +31,21 @@ SIZES = (16, 32, 64, 128, 256, 512, 1024)
 
 
 def draw(seed, count):
-    """Return `count` pairs of (configuration, data seed), covering every size in turn."""
+    """Return `count` triples of (configuration, `latches` option, data seed), covering every size in turn."""
     rng = random.Random(seed)
     cases = []
     for number in range(count):
         config = Config(
             SIZES[number % len(SIZES)], rng.randint(8, 24), rng.randint(8, 24), rng.random() < 0.5, rng.random() < 0.5
         )
-        cases.append((config, rng.randrange(1, 1 << 31)))
+        cases.append((config, rng.choice(("auto", "off")), rng.randrange(1, 1 << 31)))
     return cases
 
 
-def judge(config, data_seed, folder):
+def judge(config, latches, data_seed, folder):
     """Return None if the design passes, or a line saying what failed."""
     top = module_name(config)
-    files = generate(config, folder / "design")
+    files = generate(config, folder / "design", latches=latches)
     lint = subprocess.run(
         ["verilator", "--lint-only", "-Wall", "--top-module", top, *map(str, files + stand_ins(files))],
         capture_output=True, text=True,
@@ -61,10 +61,9 @@ def judge(config, data_seed, folder):
 
 
 def run_case(case):
-    config, data_seed = case
     with tempfile.TemporaryDirectory() as folder:
         try:
-            return judge(config, data_seed, Path(folder))
+            return judge(*case, Path(folder))
         except Exception as error:  # One broken design must not hide the others.
             return f"{type(error).__name__}: {error}"
 
@@ -85,12 +84,12 @@ def main():
     lines = [
         f"Replay with `python3 scripts/nightly.py --seed {args.seed} --count {args.count}`",
         "",
-        "| Points | Width | Twiddle width | Inverse | Natural order | Data seed | Result |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
+        "| Points | Width | Twiddle width | Inverse | Natural order | Latches | Data seed | Result |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
-    for (config, data_seed), problem in zip(cases, problems):
+    for (config, latches, data_seed), problem in zip(cases, problems):
         cells = [
-            config.points, config.width, config.twiddle_width, config.inverse, config.natural_order, data_seed,
+            config.points, config.width, config.twiddle_width, config.inverse, config.natural_order, latches, data_seed,
             problem or "pass",
         ]
         lines.append("| " + " | ".join(map(str, cells)) + " |")

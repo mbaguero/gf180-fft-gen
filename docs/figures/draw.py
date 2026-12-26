@@ -34,6 +34,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent.parent)]
 
 import tables
 from gf180fft.generate import BUTTERFLY_LATENCY, INPUT_LATENCY, ROTATOR_LATENCY, generate, plan_stages, reorder_delays
+from gf180fft.latches import lanes_and_stages
 from layout_data import KINDS
 from model.fft import Config, bit_reverse, natural_order, transform
 
@@ -287,6 +288,59 @@ def draw_butterfly():
     return axes.figure
 
 
+def draw_delay():
+    """Where a delay line made of latches keeps its samples, before and after one more comes in."""
+    axes = canvas(2.55)
+    samples, newest = 16, 19  # the shortest line made of latches, and the first sample shown to come in
+    lanes, stages = lanes_and_stages(samples)
+    moving, resting = FUNCTIONS["delay line"][1], "#e4defb"
+    width, height = 0.33, 0.2
+
+    def panel(left, title, newest):
+        """Draw the line just after a sample came in. Each stage holds LANES - 1 samples in LANES latches."""
+        columns = [left + 0.66 + 0.5 * stage for stage in range(stages)]
+        rows = [1.86 - 0.26 * lane for lane in range(lanes)]
+        enter, leave = left + 0.14, columns[-1] + 0.52
+        label(axes, left, 2.42, title, ha="left", fontweight="bold")
+        for stage, x in enumerate(columns):
+            label(axes, x, 2.13, f"stage {stage + 1}", color=MUTED, fontsize=8)
+        held = {}
+        for sample in range(newest - samples + 2, newest + 1):
+            stage, waited = divmod(newest - sample, lanes - 1)
+            held[sample % lanes, stage] = sample, waited == 0
+        leaving = newest - samples + 1
+        for lane, y in enumerate(rows):
+            for stage, x in enumerate(columns):
+                sample, moved = held.get((lane, stage), ("", False))
+                if sample == "":
+                    box(axes, x, y, width, height, edge=MUTED, line="--")
+                else:
+                    box(axes, x, y, width, height, str(sample), fill=moving if moved else resting,
+                        edge=moving if moved else MUTED)
+                if moved:
+                    start = enter + 0.05 if stage == 0 else columns[stage - 1] + width / 2
+                    bend = [] if stage else [(start, rows[0]), (x - 0.27, rows[0]), (x - 0.27, y)]
+                    arrow(axes, *(bend or [(start, y)]), (x - width / 2, y), color=moving, width=1.3, head=7)
+        y = rows[leaving % lanes]
+        bend = columns[-1] + 0.3
+        arrow(axes, (columns[-1] + width / 2, y), (bend, y), (bend, rows[0]), (leave - 0.05, rows[0]),
+              color=moving, width=1.3, head=7)
+        register(axes, enter, rows[0])
+        register(axes, leave, rows[0])
+        label(axes, enter, rows[0] + 0.24, str(newest))
+        label(axes, leave, rows[0] + 0.24, str(leaving))
+
+    panel(0.03, f"(a) Sample {newest} comes in", newest)
+    panel(2.63, f"(b) Sample {newest + 1} comes in", newest + 1)
+    for x, fill, edge, line, text in (
+        (0.35, moving, moving, "-", "opens and takes a sample"), (2.25, resting, MUTED, "-", "keeps its sample"),
+        (3.65, "white", MUTED, "--", "free"),
+    ):
+        box(axes, x, 0.13, 0.18, 0.13, fill=fill, edge=edge, line=line)
+        label(axes, x + 0.15, 0.13, text, ha="left")
+    return axes.figure
+
+
 def draw_rotator():
     """How a rotator multiplies complex numbers with three real multipliers."""
     axes = canvas(2.45)
@@ -485,7 +539,7 @@ def draw_progress():
     figure = plt.figure(figsize=(WIDTH, bars + above))
     panels = (
         ("block (mm²)", lambda layout: layout["block_um2"] / 1e6, "{:.2f}", (0, 2.9), 0.325),
-        ("setup slack (ns)", lambda layout: layout["setup_ns"], "{:+.2f}", (-1.5, 2.6), 0.56),
+        ("setup slack (ns)", lambda layout: layout["setup_ns"], "{:+.2f}", (-1.5, 3.4), 0.56),
         ("hold slack (ns)", lambda layout: layout["hold_ns"], "{:+.2f}", (0, 0.26), 0.8),
     )
     for title, value, form, limits, left in panels:
@@ -588,6 +642,7 @@ FIGURES = {
     "pipeline": draw_pipeline,
     "signal-flow": draw_signal_flow,
     "butterfly": draw_butterfly,
+    "delay": draw_delay,
     "rotator": draw_rotator,
     "handshake": draw_handshake,
     "accuracy": draw_accuracy,

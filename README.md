@@ -7,14 +7,14 @@ It writes synthesizable Verilog for forward and inverse transforms from 16 to 10
 <!-- table: layouts -->
 | Points | Block (mm²) | Size (mm) | Setup slack (ns) | Hold slack (ns) |
 | --- | --- | --- | --- | --- |
-| 16 | 0.51 | 0.58 × 0.88 | 2.43 | 0.14 |
-| 32 | 0.88 | 0.76 × 1.15 | 2.28 | 0.12 |
-| 64 | 1.08 | 0.84 × 1.28 | 1.89 | 0.11 |
-| 64, 24 bits | 1.91 | 1.12 × 1.70 | 0.67 | 0.09 |
-| 64, natural order | 1.31 | 0.93 × 1.41 | 1.66 | 0.12 |
-| 128 | 1.66 | 1.05 × 1.58 | 1.67 | 0.10 |
-| 256 | 2.26 | 1.22 × 1.85 | 1.84 | 0.10 |
-| 512 | 3.65 | 1.56 × 2.34 | 1.61 | 0.08 |
+| 16 | 0.44 | 0.54 × 0.82 | 2.55 | 0.13 |
+| 32 | 0.77 | 0.71 × 1.08 | 2.19 | 0.14 |
+| 64 | 0.92 | 0.78 × 1.18 | 2.49 | 0.12 |
+| 64, 24 bits | 1.65 | 1.05 × 1.58 | 1.50 | 0.10 |
+| 64, natural order | 1.11 | 0.86 × 1.30 | 1.05 | 0.11 |
+| 128 | 1.39 | 0.96 × 1.45 | 1.80 | 0.11 |
+| 256 | 1.82 | 1.10 × 1.66 | 1.95 | 0.09 |
+| 512 | 2.79 | 1.36 × 2.05 | 1.95 | 0.11 |
 <!-- end -->
 
 Clean means that a layout passed every [check](#how-designs-are-checked). Slack is the time it has to spare in the worst of [nine corners](#layout-results). An [example chip](#an-example-chip) around the 64-point FFT is clean too. FFTs of 1024 points, and designs with SRAM, have no clean layout yet, and nothing has been fabricated.
@@ -44,6 +44,7 @@ In a copy of this repository, `python3 -m gf180fft` does the same without instal
 | `--inverse` | off | Generate the inverse transform |
 | `--natural-order` | off | Put results in natural order instead of bit-reversed |
 | `--sram` | auto | Which delay lines go into [SRAM](#sram): `auto` for those that take less area there, `off` for none, or a number for those of at least that many samples |
+| `--latches` | auto | What the other long delay lines are made of: `auto` for [latches](#a-delay-line), or `off` for flip-flops, which suit an FPGA |
 | `--clock-mhz` | 40 | Clock target for layout |
 | `--output` | required | New or empty folder to write to |
 
@@ -53,7 +54,7 @@ The folder holds the Verilog, a testbench, LibreLane settings and timing constra
 - `estimated_area_mm2` is an estimate of the finished layout's area with the default clock and settings. It was within 10% of every layout so far.
 - `complex_multipliers` counts the complex multipliers. Each one is built from [three real multipliers](#a-rotator).
 - `stage_delay_samples` lists the length of each butterfly stage's delay line in samples, in order from input to output.
-- `stage_delay_storage` says for each of these delay lines whether it is in `sram` or `flip-flops`.
+- `stage_delay_storage` says what each of these delay lines is made of: `latches`, `flip-flops` or `sram`.
 - `delay_bits` is the number of bits stored in the delay lines of all the butterfly stages together.
 - `reorder_bits` is the number of bits stored to put results in natural order, and `reorder_latency_clocks` is the part of the latency that this adds. Both are 0 without `--natural-order`.
 - `reorder_delay_samples` and `reorder_delay_storage` describe the delay lines that put results in natural order, in the same way as those of the stages.
@@ -69,6 +70,7 @@ The folder holds the Verilog, a testbench, LibreLane settings and timing constra
 - The last results of a frame leave only as the next frame arrives. Send N zeros to flush the final frame.
 - Results are the DFT divided by N. For the inverse transform, that is the usual inverse DFT.
 - Results saturate instead of wrapping. Saturation can occur when an input's magnitude exceeds full scale, which needs both of its parts to be large.
+- Long delay lines are made of [latches](#a-delay-line). If you lay out the FFT with your own scripts, they need [two more files](docs/integration.md#latches) from the generated folder.
 - The testbench in `test/` checks the FFT against results of the reference model. [Two commands](docs/integration.md#simulate-the-fft) run it in Icarus Verilog.
 
 [How it works](#how-it-works) explains the stages behind these rules, and how [accurate](#accuracy) the results are.
@@ -83,7 +85,7 @@ With `--natural-order`, one more stage reorders the results, using the same hand
 
 ### SRAM
 
-A long delay line can take less area in the foundry's 5 V SRAM macros than in flip-flops. The generator compares the two for each delay line, and [gf180fft/sram.py](gf180fft/sram.py) holds the rule. By default it puts only two into SRAM: the 512-sample delay line of a 1024-point FFT and the 511-sample one that natural order adds to it. Results, handshakes and latency are the same either way.
+Delay lines can also go into the foundry's 5 V SRAM macros. The generator does that for each one that takes less area there, and [gf180fft/sram.py](gf180fft/sram.py) holds the rule. Up to 1024 points, [latches](#a-delay-line) always take less area, so you only get SRAM if you ask for it. For example, `--sram 512` puts the longest delay line of a 1024-point FFT into SRAM. With `--latches off`, the generator chooses that by itself. Results, handshakes and latency are the same either way.
 
 - No layout with SRAM is clean yet. The folder's settings place the macros and connect them to power, but take them as a starting point.
 - The macros come with the process files, not with the generated folder. To lint, synthesize or simulate without them, add the stand-ins in `stubs/`. In a simulation these store data like the macros do, but don't report wrong use.
@@ -151,9 +153,23 @@ The latency counts from a frame's first sample going in to its first result comi
 
 Sums and differences are halved and rounded before they are stored or sent, so the delay line is no wider than the samples. Rounding half to even takes no extra adder. The one that forms the sum also adds 1 before the last bit is dropped, which rounds a half up. If there was a half, clearing the last bit of the result then gives the even neighbor. Only the largest possible difference doesn't fit after that, and it saturates.
 
+### A delay line
+
+The simplest delay line is a shift register, in which every sample moves on at every step. Each bit then takes a flip-flop, which consists of two latches. In a layout, nearly every one of these flip-flops also needs a buffer, so that data doesn't arrive too soon.
+
+A single latch can hold a bit too, but it passes on its input for as long as it is open. So it can take a new sample only once its own has moved on. Delay lines of 16 samples or more work that way: they are made of latches, and a few of those are always free. Yang [[3]](#references) builds shift registers on a similar idea.
+
+<p align="center"><img src="docs/figures/delay.svg" width="640" alt="Two snapshots of a delay line with six rows and three columns of latches between two registers. Each time a sample comes in, one latch in each column takes a sample from the column before it, and the latch that this sample leaves becomes free. The free latches move down by one row."></p>
+
+**Figure 5.** A delay line of 16 samples. Each box stands for one latch per bit of a sample, and the numbers count the samples. (a) Sample 19 comes in, 14 and 9 move on by one stage, and 4 leaves. That frees one box in each stage. (b) Samples 20, 15 and 10 take those boxes, and 5 leaves. All other samples stay where they are.
+
+Only the latches that take a sample open, in the first half of a clock cycle, and none of them takes it from another open one. So no sample can slip through two latches at once, and the buffers aren't needed. The number of rows is the one that takes the least area. For 256 samples, that is 18 rows in 15 stages. Besides the registers at both ends, each bit then takes 270 latches instead of the 512 in a shift register, and each sample moves 15 times instead of 256.
+
+At 512 points, this takes 18% off the area of all cells. The delay lines become 24% smaller, and the buffers that repair adds to the layout 63%. The FFT also takes less than half the [power](#power). Shorter delay lines stay shift registers, because the rows would cost more than they save.
+
 ### A rotator
 
-A rotator multiplies each sample x by a factor W from its table. Written out, this takes four real multiplications, but the two results can share one of them [[3]](#references). With x = xᵣ + jxᵢ and W = wᵣ + jwᵢ:
+A rotator multiplies each sample x by a factor W from its table. Written out, this takes four real multiplications, but the two results can share one of them [[4]](#references). With x = xᵣ + jxᵢ and W = wᵣ + jwᵢ:
 
 ```math
 \begin{aligned}
@@ -164,7 +180,7 @@ A rotator multiplies each sample x by a factor W from its table. Written out, th
 
 <p align="center"><img src="docs/figures/rotator.svg" width="640" alt="Data flow of a rotator. The sum of the two parts of x is multiplied by the real part of W. The two parts of x are also multiplied by the difference and the sum of W's parts. Two adders combine the three products, and both results are rounded and saturated."></p>
 
-**Figure 5.** One rotator, with the clocks that each step takes. The shaded values come from the table, and the product in the middle goes into both results.
+**Figure 6.** One rotator, with the clocks that each step takes. The shaded values come from the table, and the product in the middle goes into both results.
 
 A multiplier takes far more area than an adder, so this saves more than the added adders cost. Each multiplier cuts one operand into two pieces and the other into four, multiplies every pair of pieces in one clock, and adds the eight products in two more. The table is read one sample ahead, so that even a long one has a whole clock to answer. No step then takes longer than a clock, even with slow transistors. All bits are kept until the end, so the results are exactly those of the four-multiplier form.
 
@@ -174,9 +190,9 @@ The links between the stages use the same `valid` and `ready` signals as the FFT
 
 <p align="center"><img src="docs/figures/handshake.svg" width="640" alt="Chart of ten links over 64 clocks. A gap of 4 clocks moves from the input down to the output with the data. A stall of 12 clocks starts at the output and reaches the input 6 clocks later."></p>
 
-**Figure 6.** A simulation of the 64-point FFT in full flow. The sender pauses for 4 clocks from clock 4, and the receiver for 12 clocks from clock 36. The gap moves on with the data. The stall moves the other way, one clock later at each butterfly stage, and reaches the input after 6 clocks. No sample is lost.
+**Figure 7.** A simulation of the 64-point FFT in full flow. The sender pauses for 4 clocks from clock 4, and the receiver for 12 clocks from clock 36. The gap moves on with the data. The stall moves the other way, one clock later at each butterfly stage, and reaches the input after 6 clocks. No sample is lost.
 
-Each butterfly stage ends in a register with room for one more sample, so its `ready` depends only on its own flip-flops. A rotator has no such register, but passes `ready` on through a single gate. A stall therefore never has to cross the whole pipeline within one clock, and the pipeline still takes a sample on every clock. Carloni et al. [[4]](#references) call such a register a relay station, and show that a smaller one would halve the speed.
+Each butterfly stage ends in a register with room for one more sample, so its `ready` depends only on its own flip-flops. A rotator has no such register, but passes `ready` on through a single gate. A stall therefore never has to cross the whole pipeline within one clock, and the pipeline still takes a sample on every clock. Carloni et al. [[5]](#references) call such a register a relay station, and show that a smaller one would halve the speed.
 
 ### Accuracy
 
@@ -184,9 +200,9 @@ Every butterfly halves its result, so samples never outgrow their word, and the 
 
 <p align="center"><img src="docs/figures/accuracy.svg" width="640" alt="Line chart of signal-to-noise ratio against transform size for 8, 12, 16, 20 and 24 bits. All lines fall by 3 dB per doubling. At 16 bits they go from 77 dB at 16 points to 59 dB at 1024."></p>
 
-**Figure 7.** Signal-to-noise ratio of the reference model against NumPy's floating-point FFT, for random samples at 70% of full scale. The factors are as wide as the samples.
+**Figure 8.** Signal-to-noise ratio of the reference model against NumPy's floating-point FFT, for random samples at 70% of full scale. The factors are as wide as the samples.
 
-A 64-point FFT with 16 bits reaches about 71 dB. Doubling the size costs 3 dB, because each stage halves the power of such a signal but adds as much rounding noise as the others. Each extra bit gains 6 dB, but only if the factors grow as well: with the default 16-bit factors, a 24-bit FFT reaches 89 to 98 dB instead of 107 to 125 dB. So raise `--twiddle-width` together with `--width`. Oppenheim and Weinstein [[5]](#references) review these effects.
+A 64-point FFT with 16 bits reaches about 71 dB. Doubling the size costs 3 dB, because each stage halves the power of such a signal but adds as much rounding noise as the others. Each extra bit gains 6 dB, but only if the factors grow as well: with the default 16-bit factors, a 24-bit FFT reaches 89 to 98 dB instead of 107 to 125 dB. So raise `--twiddle-width` together with `--width`. Oppenheim and Weinstein [[6]](#references) review these effects.
 
 `summary.json` gives this ratio for each generated FFT. [baselines/accuracy.json](baselines/accuracy.json) lists the floor that each tested configuration must meet.
 
@@ -194,7 +210,7 @@ A 64-point FFT with 16 bits reaches about 71 dB. Doubling the size costs 3 dB, b
 
 <p align="center"><img src="docs/figures/checks.svg" width="640" alt="Flow from the generator to Verilog, LibreLane and the layout. Proofs and simulation check the Verilog. Sign-off and a second simulation check the layout. Both simulations compare with the reference model, which NumPy checks."></p>
 
-**Figure 8.** The way from the generator to a finished layout, with the checks (blue) that every pull request runs.
+**Figure 9.** The way from the generator to a finished layout, with the checks (blue) that every pull request runs.
 
 - **The reference model** ([model/fft.py](model/fft.py)) computes with the same integers as the hardware, but works on whole frames and shares no structure with the Verilog. Tests hold its accuracy to that of NumPy.
 - **Simulations** compare every result with the model, bit for bit, with random gaps and stalls on both sides. They also run on deliberately broken copies of the design and confirm that each bug is caught. FFTs with SRAM run on strict models of the macros, and fail if a macro is used wrongly even when the results are right.
@@ -204,9 +220,9 @@ A 64-point FFT with 16 bits reaches about 71 dB. Doubling the size costs 3 dB, b
 A solver also proves that the building blocks do what they should. It covers every possible input, with any pattern of pauses and resets, and it must find the mistake in deliberately broken copies too. The file behind each link states exactly what is proven. Four blocks are proven correct however long they run:
 
 - **The [handshake register](formal/slice_proof.v)** that ends each butterfly stage never loses, repeats or reorders data. This is proven for every sample width.
-- **The [delay line](formal/delay_proof.v)** inside each butterfly stage returns every sample, unchanged, after exactly the set number of accepted samples. This is proven for delays of up to 64 samples at every sample width, and for the longer ones, up to 512, at the default width of 16 bits. The delay lines for natural order have other lengths. Those are proven at the default width up to 127 samples, and the longer ones (254, 255 and 511) only as a part of the stage for natural order.
-- **The [SRAM delay line](formal/sram_delay_proof.v)** does the same as the flip-flop one from the moment that, after a reset, as many samples have arrived as it holds. It never reads and writes its memory at once, and never reads what it has not written. This is proven for the seven longest delays an FFT can hold (127, 128, 254, 255, 256, 511 and 512 samples) at every sample width, for any memory that keeps what is written to it. Shorter ones, which `--sram` can ask for, and the wiring to the foundry's macros are tested by simulation.
-- **The stage for [natural order](formal/reorder_proof.v)** puts every result in its right place. This is proven for every size of FFT, with the delay lines in flip-flops.
+- **A delay line** of [flip-flops](formal/delay_proof.v) or [latches](formal/latch_delay_proof.v) returns every sample, unchanged, after exactly the set number of accepted samples. In butterfly stages, this is proven at every sample width for up to 64 samples, and at the default width of 16 bits for the longer ones, up to 512. The delay lines for natural order have other lengths. Those are proven at 16 bits, but the ones of 254, 255 and 511 samples only with latches. No latch opens together with the one that it takes its sample from.
+- **The [SRAM delay line](formal/sram_delay_proof.v)** does the same from the moment that, after a reset, as many samples have arrived as it holds. It never reads and writes its memory at once, and never reads what it has not written. This is proven for the seven longest delays an FFT can hold (127, 128, 254, 255, 256, 511 and 512 samples) at every sample width, for any memory that keeps what is written to it. Shorter ones, which `--sram` can ask for, and the wiring to the foundry's macros are tested by simulation.
+- **The stage for [natural order](formal/reorder_proof.v)** puts every result in its right place. This is proven for every size of FFT, and for any delay line that does what the proofs above say.
 
 The parts that calculate are proven for the first 8 to 20 clocks after power-up:
 
@@ -226,17 +242,17 @@ python3 -m pytest -n auto
 
 ## Layout results
 
-LibreLane [[6]](#references) turns the Verilog into a finished block of cells from the open process files [[7]](#references), with no manual steps. It checks timing in nine corners: slow, typical and fast transistors, each with slow, typical and fast wires. The slow transistors are at 125 °C and 4.5 V, and they limit the clock. The fast ones are at −40 °C and 5.5 V.
+LibreLane [[7]](#references) turns the Verilog into a finished block of cells from the open process files [[8]](#references), with no manual steps. It checks timing in nine corners: slow, typical and fast transistors, each with slow, typical and fast wires. The slow transistors are at 125 °C and 4.5 V, and they limit the clock. The fast ones are at −40 °C and 5.5 V.
 
-<p align="center"><img src="docs/figures/area.svg" width="640" alt="Stacked bars of cell area for each finished layout, split into delay lines, other registers, logic gates, clock tree and repair buffers. Logic gates take the most up to 128 points. Delay lines grow the fastest and take the most from 256 points."></p>
+<p align="center"><img src="docs/figures/area.svg" width="640" alt="Stacked bars of cell area for each finished layout, split into delay lines, other registers, logic gates, clock tree and repair buffers. Logic gates take the most up to 256 points. Delay lines grow the fastest and take the most at 512 points."></p>
 
-**Figure 9.** What the cells of each finished layout are for. Cells without a function in the circuit, such as filler, are left out, so the bars are shorter than the blocks above.
+**Figure 10.** What the cells of each finished layout are for. Cells without a function in the circuit, such as filler, are left out, so the bars are shorter than the blocks above.
 
-Up to 128 points, logic takes the most area. In the 64-point FFT, the two rotators alone fill about half of the area in Figure 9, and all delay lines together about a fifth. But the delay lines double with the size, while the logic mostly follows the number of stages. From 16 to 512 points, the area of the delay lines becomes 46 times as large, and that of the logic gates less than 4 times. At 512 points, the delay lines take twice as much as the gates. The width matters more to the gates, because a multiplier grows with its square. With 24 bits instead of 16, the gates become 2.2 times as large, and the delay lines 1.5 times.
+Up to 256 points, logic takes the most area. In the 64-point FFT, the two rotators alone fill about half of the area in Figure 10, and all delay lines together about a sixth. But the delay lines double with the size, while the logic mostly follows the number of stages. From 16 to 512 points, the area of the delay lines becomes 35 times as large, and that of the logic gates less than 4 times. At 512 points, the delay lines take 45% more than the gates. The width matters more to the gates, because a multiplier grows with its square. With 24 bits instead of 16, the gates become 2.2 times as large, and the delay lines 1.5 times.
 
-<p align="center"><img src="docs/figures/progress.svg" width="640" alt="Bars for each version of the 64-point layout. The block shrinks from 2.07 to 1.08 square millimeters. Setup slack was minus 0.72 nanoseconds in the first try and is positive in all others."></p>
+<p align="center"><img src="docs/figures/progress.svg" width="640" alt="Bars for each version of the 64-point layout. The block shrinks from 2.07 to 0.92 square millimeters. Setup slack was minus 0.72 nanoseconds in the first try and is positive in all others."></p>
 
-**Figure 10.** The 64-point layout after each pull request that changed it, with the slack of the worst corner. The first try missed its timing (gray). All others are clean.
+**Figure 11.** The 64-point layout after each pull request that changed it, with the slack of the worst corner. The first try missed its timing (gray). All others are clean.
 
 - [#5](https://github.com/mbaguero/gf180-fft-gen/pull/5) gave timing repair and the clock tree more margin, which made the first layout clean.
 - [#8](https://github.com/mbaguero/gf180-fft-gen/pull/8) stopped the clock of registers that hold their value, instead of using a multiplexer for each bit. The block became 24% smaller.
@@ -245,6 +261,8 @@ Up to 128 points, logic takes the most area. In the 64-point FFT, the two rotato
 - [#22](https://github.com/mbaguero/gf180-fft-gen/pull/22) took a real multiplier out of each rotator, and a register and a clock out of each butterfly stage. It also sized the gates for 40 MHz instead of for the highest speed. The block became 32% smaller.
 - [#24](https://github.com/mbaguero/gf180-fft-gen/pull/24) stops the clock of idle registers, which [saves power](#power).
 - [#29](https://github.com/mbaguero/gf180-fft-gen/pull/29) shortened the slowest paths, and keeps about a third of each clock free for the wires, which synthesis can't see. That made 512 points and 24 bits possible at 40 MHz. This block became 1.5% larger.
+- [#32](https://github.com/mbaguero/gf180-fft-gen/pull/32) spreads the wires over more metal layers, so that fewer of them take detours. It also leaves out weak gates and uses smaller clock buffers. This makes clean layouts more reliable.
+- [#33](https://github.com/mbaguero/gf180-fft-gen/pull/33) makes long delay lines of [latches](#a-delay-line), and packs the cells more densely. The block became 14% smaller.
 
 ### Power
 
@@ -253,19 +271,21 @@ An FFT takes most of its power while samples arrive. Without them, it takes only
 <!-- table: power -->
 | Points | Busy (mW) | Idle (mW) | Energy per frame (nJ) |
 | --- | --- | --- | --- |
-| 16 | 125 | 7 | 50 |
-| 32 | 215 | 10 | 172 |
-| 64 | 275 | 11 | 440 |
-| 64, 24 bits | 479 | 14 | 766 |
-| 64, natural order | 359 | 12 | 574 |
-| 128 | 439 | 14 | 1405 |
-| 256 | 638 | 16 | 4083 |
-| 512 | 1060 | 20 | 13568 |
+| 16 | 112 | 6 | 45 |
+| 32 | 180 | 10 | 144 |
+| 64 | 210 | 11 | 336 |
+| 64, 24 bits | 372 | 14 | 595 |
+| 64, natural order | 256 | 13 | 410 |
+| 128 | 292 | 14 | 934 |
+| 256 | 332 | 16 | 2125 |
+| 512 | 435 | 23 | 5568 |
 <!-- end -->
 
 These are estimates for a typical chip at 40 MHz, 5 V and 25 °C, and not measurements. Busy means a random sample on every clock, and idle means none. [scripts/power.py](scripts/power.py) simulates the finished netlist to count how often each pin switches. OpenSTA turns that into power, with the wires and the clock tree of the layout. The simulation leaves out glitches, which are short extra pulses inside the logic, so the real power is somewhat higher.
 
 An idle FFT saves power because each register loads only when a new sample arrives. Synthesis puts a clock gate in front of such registers, which stops their clock the rest of the time. [A test](tests/test_idle.py) makes sure that these clocks really stand still. Before [#24](https://github.com/mbaguero/gf180-fft-gen/pull/24), the delay lines already worked this way, but most other registers loaded on every clock. By an estimate before layout, that change took an idle 64-point FFT from 49 to 7 mW.
+
+A busy FFT saves power because long delay lines are made of [latches](#a-delay-line), in which each sample moves only a few times. That took 256 points from 603 to 332 mW, and 512 points from 1030 to 435 mW.
 
 ### Build a layout
 
@@ -285,11 +305,11 @@ A generated FFT comes with its own `config.yaml`, so it builds the same way. [Th
 
 <p align="center"><img src="docs/figures/chip.svg" width="640" alt="Map of the example chip. Pads for data, handshakes, clock, reset and power surround the core. In it, each stage of the FFT fills an area of its own."></p>
 
-**Figure 11.** The finished layout of the example chip, and what its pads are for. The stages of the FFT have the colors of Figure 1a. Gray cells take in the samples, send out the results and test the chip. Filler and the clock tree are left blank.
+**Figure 12.** The finished layout of the example chip, and what its pads are for. The stages of the FFT have the colors of Figure 1a. Gray cells take in the samples, send out the results and test the chip. Filler and the clock tree are left blank.
 
 **Pins.** Besides clock and reset, the FFT has 69 signals, but the slot has only 42 pins for them. So each sample crosses the pins in two halves, first the real part and then the imaginary part. At 40 MHz, that makes 20 million samples per second, half of what the FFT can do.
 
-**Self-test.** The pins are too slow to try the FFT at full speed, so the chip can also test itself. Shift registers with feedback do most of the work, as in many chips [[8]](#references). One of them makes a pseudorandom sample on every clock, for 256 frames. The other condenses all results into a signature of 32 bits. If that isn't the expected one, the chip is broken or its clock is too fast. In simulations of the FFT with one stuck gate each, the test caught 463 of 480 faults.
+**Self-test.** The pins are too slow to try the FFT at full speed, so the chip can also test itself. Shift registers with feedback do most of the work, as in many chips [[9]](#references). One of them makes a pseudorandom sample on every clock, for 256 frames. The other condenses all results into a signature of 32 bits. If that isn't the expected one, the chip is broken or its clock is too fast. In simulations of the FFT with one stuck gate each, the test caught 472 of 480 faults.
 
 **Design rules.** Clean has one exception here. Magic, one of the two tools that check the design rules, reports errors inside the foundry's own bond pads. The other tool uses the foundry's rules and accepts the pads, so these errors are left out.
 
@@ -339,12 +359,13 @@ python3 docs/figures/layout_data.py fetch JOB
 
 1. S. He and M. Torkelson, "A new approach to pipeline FFT processor", *International Parallel Processing Symposium (IPPS)*, 1996, pp. 766–770. [doi:10.1109/IPPS.1996.508145](https://doi.org/10.1109/IPPS.1996.508145)
 2. M. Garrido, J. Grajal and O. Gustafsson, "Optimum circuits for bit reversal", *IEEE Transactions on Circuits and Systems II*, vol. 58, no. 10, 2011, pp. 657–661. [doi:10.1109/TCSII.2011.2164141](https://doi.org/10.1109/TCSII.2011.2164141)
-3. A. Wenzler and E. Lüder, "New structures for complex multipliers and their noise analysis", *IEEE International Symposium on Circuits and Systems (ISCAS)*, 1995, vol. 2, pp. 1432–1435. [doi:10.1109/ISCAS.1995.521402](https://doi.org/10.1109/ISCAS.1995.521402)
-4. L. P. Carloni, K. L. McMillan and A. L. Sangiovanni-Vincentelli, "Theory of latency-insensitive design", *IEEE Transactions on Computer-Aided Design of Integrated Circuits and Systems*, vol. 20, no. 9, 2001, pp. 1059–1076. [doi:10.1109/43.945302](https://doi.org/10.1109/43.945302)
-5. A. V. Oppenheim and C. J. Weinstein, "Effects of finite register length in digital filtering and the fast Fourier transform", *Proceedings of the IEEE*, vol. 60, no. 8, 1972, pp. 957–976. [doi:10.1109/PROC.1972.8820](https://doi.org/10.1109/PROC.1972.8820)
-6. M. Shalan and T. Edwards, "Building OpenLANE: a 130nm OpenROAD-based tapeout-proven flow", *International Conference on Computer-Aided Design (ICCAD)*, 2020. [doi:10.1145/3400302.3415735](https://doi.org/10.1145/3400302.3415735). [LibreLane](https://github.com/librelane/librelane) is OpenLane's successor.
-7. GlobalFoundries and Google, [GF180MCU process design kit](https://github.com/google/gf180mcu-pdk).
-8. E. J. McCluskey, "Built-in self-test structures", *IEEE Design & Test of Computers*, vol. 2, no. 2, 1985, pp. 29–36. [doi:10.1109/MDT.1985.294857](https://doi.org/10.1109/MDT.1985.294857)
+3. B.-D. Yang, "Low-power and area-efficient shift register using pulsed latches", *IEEE Transactions on Circuits and Systems I*, vol. 62, no. 6, 2015, pp. 1564–1571. [doi:10.1109/TCSI.2015.2418837](https://doi.org/10.1109/TCSI.2015.2418837)
+4. A. Wenzler and E. Lüder, "New structures for complex multipliers and their noise analysis", *IEEE International Symposium on Circuits and Systems (ISCAS)*, 1995, vol. 2, pp. 1432–1435. [doi:10.1109/ISCAS.1995.521402](https://doi.org/10.1109/ISCAS.1995.521402)
+5. L. P. Carloni, K. L. McMillan and A. L. Sangiovanni-Vincentelli, "Theory of latency-insensitive design", *IEEE Transactions on Computer-Aided Design of Integrated Circuits and Systems*, vol. 20, no. 9, 2001, pp. 1059–1076. [doi:10.1109/43.945302](https://doi.org/10.1109/43.945302)
+6. A. V. Oppenheim and C. J. Weinstein, "Effects of finite register length in digital filtering and the fast Fourier transform", *Proceedings of the IEEE*, vol. 60, no. 8, 1972, pp. 957–976. [doi:10.1109/PROC.1972.8820](https://doi.org/10.1109/PROC.1972.8820)
+7. M. Shalan and T. Edwards, "Building OpenLANE: a 130nm OpenROAD-based tapeout-proven flow", *International Conference on Computer-Aided Design (ICCAD)*, 2020. [doi:10.1145/3400302.3415735](https://doi.org/10.1145/3400302.3415735). [LibreLane](https://github.com/librelane/librelane) is OpenLane's successor.
+8. GlobalFoundries and Google, [GF180MCU process design kit](https://github.com/google/gf180mcu-pdk).
+9. E. J. McCluskey, "Built-in self-test structures", *IEEE Design & Test of Computers*, vol. 2, no. 2, 1985, pp. 29–36. [doi:10.1109/MDT.1985.294857](https://doi.org/10.1109/MDT.1985.294857)
 
 ## License
 

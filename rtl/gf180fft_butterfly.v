@@ -16,7 +16,8 @@
 module gf180fft_butterfly #(
     parameter WIDTH      = 16,
     parameter LOG2_DEPTH = 5,
-    parameter ROTATE     = 0
+    parameter ROTATE     = 0,
+    parameter LATCHES    = 1 // make a long delay line of latches
 ) (
     input  wire             clk,
     input  wire             rst,
@@ -75,10 +76,12 @@ module gf180fft_butterfly #(
     wire [WIDTH-1:0] diff_im = turn ? plus_im : minus_im;
 
     gf180fft_delay #(
-        .WIDTH(2 * WIDTH),
-        .DEPTH(1 << LOG2_DEPTH)
+        .WIDTH  (2 * WIDTH),
+        .DEPTH  (1 << LOG2_DEPTH),
+        .LATCHES(LATCHES)
     ) u_delay (
         .clk   (clk),
+        .rst   (rst),
         .en    (take),
         .i_data(second_half ? {minus_re, diff_im} : {i_re, i_im}),
         .o_data({a_re, a_im})

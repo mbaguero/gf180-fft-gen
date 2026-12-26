@@ -8,7 +8,7 @@ The tests hold the FFT to what this page says about its behavior, and they run t
 
 | Port | Direction | Meaning | Registered inside |
 | --- | --- | --- | --- |
-| `clk` | input | Clock. Everything happens on its rising edge | |
+| `clk` | input | Clock. The ports change on its rising edge. It has to be high for at least 40% of its period | |
 | `rst` | input | Reset, active high, in step with the clock | no, gates come first |
 | `i_valid` | input | `i_re` and `i_im` hold a sample | yes, after a gate |
 | `i_ready` | output | The FFT can take a sample | yes, then gates |
@@ -145,10 +145,24 @@ If you lay out the FFT together with your logic, these values apply to the pins 
 | `config.yaml` | LibreLane settings that lay out the FFT as a block of its own. Its comments give the reasons |
 | `fft64.sdc` | The timing constraints. `config.yaml` points to it |
 | `synthesis.abc` | How to turn the logic into gates. `config.yaml` points to it |
+| `clock_gate.v` | The foundry's cell for the clock gates of the [latches](#latches). `config.yaml` points to it |
 | `pdn.tcl` | Only with [SRAM](../README.md#sram): the power straps over the macros. `config.yaml` points to it |
 | `stubs/` | Only with SRAM: stand-ins for the macros, for lint, simulation and synthesis. A layout doesn't use them |
 
 The area is an estimate of the finished block, in `estimated_area_mm2`. It holds for the default clock and the settings in `config.yaml`, and was within 10% of every layout so far.
+
+### Latches
+
+Delay lines of 16 samples or more are made of latches. A flip-flop holds two latches, and the layout has to put a buffer behind nearly every flip-flop of a shift register, so that no sample arrives too soon. These delay lines need little more than one latch for each bit, and no such buffers. `summary.json` says what each delay line is made of.
+
+Two things in the folder belong to them, and your own flow needs both:
+
+- `clock_gate.v` builds their clock gates from the foundry's cell. Synthesis makes such gates for flip-flops, but not for latches.
+- The last lines of `fft64.sdc` say how long data may take to reach a latch. The latches are open while the clock is high, but none takes its data from one that opens in the same cycle. Timing analysis can't know that. Without those lines it follows a sample through several latches at once, and reports errors that aren't there.
+
+`--latches off` uses flip-flops everywhere. Choose it for an FPGA, or if your tools can't handle latches.
+
+### Two FFTs in one chip
 
 If your chip has two different FFTs, add the files that start with `gf180fft_` only once. They are the same in every folder. Two FFTs of the same size and direction also share names such as `fft64`, whatever their other options are. Rename one of them first.
 
@@ -191,7 +205,7 @@ Without samples, nearly all registers have their clock stopped, so an FFT takes 
 
 ### Together with your logic
 
-The [example chip](../examples/chip/README.md) does this. Its core is one layout with an FFT, the logic for the pins and a self-test. Start from a copy of `config.yaml`, `fft64.sdc` and `synthesis.abc`. Set `DESIGN_NAME` to your top module, add your files to `VERILOG_FILES`, and check `CLOCK_PORT` and `CLOCK_PERIOD`. The other settings were tuned for an FFT alone, so they may not suit your design. With SRAM, also put the FFT's instance name in front of each name under `instances`, as in `u_fft.u_stage0.u_delay`.
+The [example chip](../examples/chip/README.md) does this. Its core is one layout with an FFT, the logic for the pins and a self-test. Start from a copy of `config.yaml`, `fft64.sdc`, `synthesis.abc` and `clock_gate.v`. Set `DESIGN_NAME` to your top module, add your files to `VERILOG_FILES`, and check `CLOCK_PORT` and `CLOCK_PERIOD`. The other settings were tuned for an FFT alone, so they may not suit your design. With SRAM, also put the FFT's instance name in front of each name under `instances`, as in `u_fft.u_stage0.u_delay`.
 
 ### As a finished block in a chip
 

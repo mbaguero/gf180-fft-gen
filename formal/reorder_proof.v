@@ -146,6 +146,7 @@ module reorder_proof #(
             localparam [BITS-1:0] DEPTH = (1 << HIGH) - (1 << LOW);
 
             (* hierconn *) wire [2*WIDTH*DEPTH-1:0] \u_delay.shift ;
+            (* hierconn *) wire [DEPTH-1:0]         \u_delay.fresh ;
 
             wire            once  = position[HIGH] == position[LOW];
             wire            never = position[HIGH] & ~position[LOW];
@@ -155,7 +156,7 @@ module reorder_proof #(
 
             assign entered[swap+1] = entered[swap] + stay;
             assign slot_ok[swap]   = later < entered[swap] || later >= entered[swap+1] ||
-                                     \u_delay.shift [2*WIDTH*slot +: 2*WIDTH] == word;
+                                     (\u_delay.fresh [slot] && \u_delay.shift [2*WIDTH*slot +: 2*WIDTH] == word);
         end
     endgenerate
 

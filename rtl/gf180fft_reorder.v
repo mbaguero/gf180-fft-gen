@@ -24,7 +24,8 @@
 
 module gf180fft_reorder #(
     parameter WIDTH       = 16,
-    parameter LOG2_POINTS = 6
+    parameter LOG2_POINTS = 6,
+    parameter LATCHES     = 1 // make long delay lines of latches
 ) (
     input  wire             clk,
     input  wire             rst,
@@ -81,10 +82,12 @@ module gf180fft_reorder #(
             end
 
             gf180fft_delay #(
-                .WIDTH(2 * WIDTH),
-                .DEPTH((1 << HIGH) - (1 << LOW))
+                .WIDTH  (2 * WIDTH),
+                .DEPTH  ((1 << HIGH) - (1 << LOW)),
+                .LATCHES(LATCHES)
             ) u_delay (
                 .clk   (clk),
+                .rst   (rst),
                 .en    (take),
                 .i_data(skip ? stored : in),
                 .o_data(stored)
