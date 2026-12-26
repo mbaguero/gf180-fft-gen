@@ -19,7 +19,8 @@ the design:
   one row of cells, and its value is 16 * part + kind. The parts count the
   stages of the pipeline from 1. KINDS lists the kinds.
 
-For a whole chip, NAME.json also says where its core and its pads lie.
+For a whole chip, NAME.json also says where its core and its pads lie, and for a
+design with SRAM where its core and its macros lie.
 """
 
 import argparse
@@ -28,11 +29,17 @@ import json
 import re
 import struct
 import subprocess
+import sys
 import zlib
 from collections import Counter, defaultdict
 from pathlib import Path
 
-DATA = Path(__file__).resolve().parent / "data"
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent.parent))
+
+from gf180fft.sram import MACRO_HEIGHTS, MACRO_WIDTH  # noqa: E402
+
+DATA = HERE / "data"
 MARK = "figure data"
 
 # What a cell is for. "none" is filler, and cells that hold no logic.
@@ -65,10 +72,17 @@ def is_output(kind, pin):
     return pin in ("Z", "ZN", "Q", "QN", "CO") or (pin == "S" and "__add" in kind)
 
 
-def stage_of(net):
-    """Return the number of the pipeline stage that a net's name puts it in, counted from 1, or 0."""
-    match = re.search(r"(?:^|\.)u_stage(\d+)\.", net)
-    return int(match[1]) + 1 if match else 0
+def stage_of(net, blocks=()):
+    """Return the number of the pipeline stage that a net's name puts it in, counted from 1, or 0.
+
+    `blocks` lists how many samples the blocks of each rotator have, from input to
+    output. The logic that finds a rotator's factors has that number in its name.
+    It counts as part of the rotator, and every third stage is one.
+    """
+    if match := re.search(r"(?:^|\.)u_stage(\d+)\.", net):
+        return int(match[1]) + 1
+    match = re.search(r"(?:^|\.)u_twiddle(\d+)\.", net)
+    return 3 * blocks.index(int(match[1])) + 3 if match else 0
 
 
 def classify(cells):
@@ -77,6 +91,8 @@ def classify(cells):
     Synthesis keeps the names of registers, but not those of gates. A gate
     belongs to the stage that most of what it drives belongs to.
     """
+    names = {net for _, pins in cells.values() for net in pins.values()}
+    blocks = sorted({int(size) for size in re.findall(r"\bu_twiddle(\d+)\.", "\n".join(names))}, reverse=True)
     readers = defaultdict(list)
     for name, (kind, pins) in cells.items():
         for pin, net in pins.items():
@@ -92,7 +108,7 @@ def classify(cells):
         nets, seen = outputs(name), set()
         while nets:
             net = nets.pop(0)
-            if stage_of(net):
+            if stage_of(net, blocks):
                 return net
             seen.add(net)
             for reader in readers[net]:
@@ -100,7 +116,7 @@ def classify(cells):
                     nets += [out for out in outputs(reader) if out not in seen]
         return ""
 
-    parts = {name: stage_of(register_net(name)) for name, (kind, _) in cells.items() if is_register(kind)}
+    parts = {name: stage_of(register_net(name), blocks) for name, (kind, _) in cells.items() if is_register(kind)}
 
     # Follow each gate to the registers it leads to, without recursion.
     for start in cells:
@@ -162,6 +178,7 @@ def draw_placement(design, classes):
     ]
     site = rows[0][3]
     heights = sorted({y for _, y, _, _ in rows})
+    heights = range(heights[0], heights[-1] + 1, heights[1] - heights[0])  # SRAM macros interrupt the rows
     left = min(x for x, _, _, _ in rows)
     width = max((x - left) // site + count for x, _, count, _ in rows)
     in_row = defaultdict(list)
@@ -173,7 +190,7 @@ def draw_placement(design, classes):
         line = bytearray(width)
         ends = [x + count * step for x, y, count, step in rows if y == bottom]
         cells = sorted(in_row[bottom])
-        for (x, name), (after, _) in zip(cells, [*cells[1:], (max(ends), "")]):
+        for (x, name), (after, _) in zip(cells, [*cells[1:], (max(ends, default=0), "")]):
             part, kind = classes.get(name, (0, "none"))
             first, last = (x - left) // site, (min([after] + [end for end in ends if end > x]) - left) // site
             line[first:last] = bytes([16 * part + KINDS.index(kind)]) * (last - first)
@@ -191,6 +208,15 @@ def find_pads(design, cells, units):
             width, height = PAD_UM if turn.strip("F") in "NS" else PAD_UM[::-1]
             pads.append(f"{pins.get('PAD') or pins.get('ASIG5V') or kind} {x / units:g} {y / units:g} {width} {height}")
     return pads
+
+
+def find_macros(design, units):
+    """Return "X Y WIDTH HEIGHT" in um for each SRAM macro."""
+    macros = []
+    for _, kind, x, y, _ in placed(design, "gf180mcu_fd_ip_sram"):
+        words = int(re.search(r"__sram(\d+)x", kind)[1])
+        macros.append(f"{x / units:g} {y / units:g} {MACRO_WIDTH} {MACRO_HEIGHTS[words]}")
+    return macros
 
 
 def print_layout(folder):
@@ -211,10 +237,11 @@ def print_layout(folder):
     if power.exists():  # only FFTs have one
         result["power"] = json.loads(power.read_text())
     cells = read_netlist(next(folder.glob("nl/*.nl.v")).read_text())
-    pads = find_pads(definition, cells, units)
-    if pads:  # only chips have any
+    # Only chips have pads, and only designs with SRAM have macros.
+    blocks = {"pads_um": find_pads(definition, cells, units), "macros_um": find_macros(definition, units)}
+    if any(blocks.values()):
         result["core_um"] = [float(side) for side in metrics["design__core__bbox"].split()]
-        result["pads_um"] = pads
+        result |= {name: found for name, found in blocks.items() if found}
     print(f"{MARK} json {json.dumps(result)}")
 
     text = base64.b64encode(draw_placement(definition, classify(cells))).decode()

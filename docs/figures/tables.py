@@ -20,7 +20,7 @@ from gf180fft.generate import latency, plan_stages
 from model.fft import Config
 
 # How a design differs from the default one, by the end of its name.
-VARIANTS = {"": "", "-natural": ", natural order", "-24bit": ", 24 bits"}
+VARIANTS = {"": "", "-natural": ", natural order", "-24bit": ", 24 bits", "-sram": ", SRAM"}
 
 
 def markdown(header, rows):

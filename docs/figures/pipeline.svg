@@ -1553,39 +1553,137 @@ z
     </g>
    </g>
    <g id="text_9">
-    <!-- 64 factors -->
-    <g style="fill: #191919" transform="translate(280.8675 17.4) scale(0.08 -0.08)">
+    <!-- 9 angles -->
+    <g style="fill: #191919" transform="translate(283.4275 17.4) scale(0.08 -0.08)">
      <defs>
-      <path id="STIXGeneral-Regular-17" d="M 3027 1069 
-L 2368 1069 
-L 2368 0 
-L 1869 0 
-L 1869 1069 
-L 77 1069 
-L 77 1478 
-L 2086 4326 
-L 2368 4326 
-L 2368 1478 
-L 3027 1478 
-L 3027 1069 
+      <path id="STIXGeneral-Regular-1c" d="M 378 -141 
+L 358 -13 
+Q 1094 115 1603 608 
+Q 2112 1101 2304 1882 
+Q 1933 1517 1344 1517 
+Q 826 1517 509 1875 
+Q 192 2234 192 2816 
+Q 192 3462 573 3894 
+Q 954 4326 1523 4326 
+Q 2131 4326 2528 3840 
+Q 2938 3328 2938 2522 
+Q 2938 1958 2742 1462 
+Q 2547 966 2170 621 
+Q 1773 262 1395 105 
+Q 1018 -51 378 -141 
 z
-M 1869 1478 
-L 1869 3674 
-L 333 1478 
-L 1869 1478 
+M 2317 2272 
+L 2317 2522 
+Q 2317 4147 1472 4147 
+Q 1171 4147 1005 3930 
+Q 909 3802 845 3546 
+Q 781 3290 781 3034 
+Q 781 2464 995 2128 
+Q 1210 1792 1568 1792 
+Q 1824 1792 2070 1917 
+Q 2317 2042 2317 2272 
+z
+" transform="scale(0.015625)"/>
+      <path id="STIXGeneral-Regular-51" d="M 3104 0 
+L 1773 0 
+L 1779 96 
+Q 2016 115 2096 233 
+Q 2176 352 2176 672 
+L 2176 1946 
+Q 2176 2592 1709 2592 
+Q 1549 2592 1408 2515 
+Q 1267 2438 1050 2227 
+L 1050 461 
+Q 1050 269 1136 192 
+Q 1222 115 1466 96 
+L 1466 0 
+L 115 0 
+L 115 96 
+Q 358 115 435 214 
+Q 512 314 512 602 
+L 512 2157 
+Q 512 2394 467 2483 
+Q 422 2573 288 2573 
+Q 160 2573 102 2547 
+L 102 2656 
+Q 550 2784 979 2944 
+L 1030 2925 
+L 1030 2426 
+L 1037 2426 
+Q 1491 2944 1958 2944 
+Q 2323 2944 2518 2688 
+Q 2714 2432 2714 1958 
+L 2714 544 
+Q 2714 288 2790 205 
+Q 2867 122 3104 96 
+L 3104 0 
+z
+" transform="scale(0.015625)"/>
+      <path id="STIXGeneral-Regular-4a" d="M 3008 2483 
+L 2477 2483 
+Q 2598 2208 2598 1946 
+Q 2598 1453 2265 1203 
+Q 1933 954 1600 954 
+Q 1530 954 1357 973 
+L 1235 986 
+Q 1107 947 979 812 
+Q 851 678 851 582 
+Q 851 435 1350 410 
+L 2176 371 
+Q 2528 358 2739 172 
+Q 2950 -13 2950 -314 
+Q 2950 -685 2566 -986 
+Q 2035 -1395 1286 -1395 
+Q 826 -1395 502 -1212 
+Q 179 -1030 179 -774 
+Q 179 -595 320 -419 
+Q 461 -243 806 6 
+Q 602 102 534 172 
+Q 467 243 467 346 
+Q 467 531 762 787 
+Q 909 915 1037 1043 
+Q 717 1203 579 1401 
+Q 442 1600 442 1901 
+Q 442 2336 752 2640 
+Q 1062 2944 1510 2944 
+Q 1766 2944 2022 2848 
+L 2163 2797 
+Q 2349 2733 2515 2733 
+L 3008 2733 
+L 3008 2483 
+z
+M 973 2163 
+L 973 2144 
+Q 973 1683 1155 1398 
+Q 1338 1114 1632 1114 
+Q 1850 1114 1978 1270 
+Q 2106 1427 2106 1690 
+Q 2106 2112 1914 2464 
+Q 1754 2765 1446 2765 
+Q 1222 2765 1097 2605 
+Q 973 2445 973 2163 
+z
+M 2771 -410 
+Q 2771 -230 2595 -163 
+Q 2419 -96 1978 -96 
+Q 1344 -96 941 -13 
+Q 749 -243 688 -348 
+Q 627 -454 627 -563 
+Q 627 -774 880 -902 
+Q 1133 -1030 1555 -1030 
+Q 2099 -1030 2435 -860 
+Q 2771 -691 2771 -410 
 z
 " transform="scale(0.015625)"/>
      </defs>
-     <use xlink:href="#STIXGeneral-Regular-19"/>
-     <use xlink:href="#STIXGeneral-Regular-17" transform="translate(50 0)"/>
-     <use xlink:href="#STIXGeneral-Regular-3" transform="translate(100 0)"/>
-     <use xlink:href="#STIXGeneral-Regular-49" transform="translate(125 0)"/>
-     <use xlink:href="#STIXGeneral-Regular-44" transform="translate(155.703125 0)"/>
-     <use xlink:href="#STIXGeneral-Regular-46" transform="translate(200.109375 0)"/>
-     <use xlink:href="#STIXGeneral-Regular-57" transform="translate(244.515625 0)"/>
-     <use xlink:href="#STIXGeneral-Regular-52" transform="translate(272.109375 0)"/>
-     <use xlink:href="#STIXGeneral-Regular-55" transform="translate(322.109375 0)"/>
-     <use xlink:href="#STIXGeneral-Regular-56" transform="translate(355.40625 0)"/>
+     <use xlink:href="#STIXGeneral-Regular-1c"/>
+     <use xlink:href="#STIXGeneral-Regular-3" transform="translate(50 0)"/>
+     <use xlink:href="#STIXGeneral-Regular-44" transform="translate(75 0)"/>
+     <use xlink:href="#STIXGeneral-Regular-51" transform="translate(119.40625 0)"/>
+     <use xlink:href="#STIXGeneral-Regular-4a" transform="translate(169.40625 0)"/>
+     <use xlink:href="#STIXGeneral-Regular-4f" transform="translate(219.203125 0)"/>
+     <use xlink:href="#STIXGeneral-Regular-48" transform="translate(247 0)"/>
+     <use xlink:href="#STIXGeneral-Regular-56" transform="translate(291.40625 0)"/>
     </g>
    </g>
    <g id="text_10">
@@ -1742,6 +1840,25 @@ Q 2131 2637 1894 2637
 L 1805 2637 
 L 1805 2739 
 L 2950 2739 
+z
+" transform="scale(0.015625)"/>
+      <path id="STIXGeneral-Regular-17" d="M 3027 1069 
+L 2368 1069 
+L 2368 0 
+L 1869 0 
+L 1869 1069 
+L 77 1069 
+L 77 1478 
+L 2086 4326 
+L 2368 4326 
+L 2368 1478 
+L 3027 1478 
+L 3027 1069 
+z
+M 1869 1478 
+L 1869 3674 
+L 333 1478 
+L 1869 1478 
 z
 " transform="scale(0.015625)"/>
      </defs>
@@ -1960,18 +2077,16 @@ z
     </g>
    </g>
    <g id="text_21">
-    <!-- 16 factors -->
-    <g style="fill: #191919" transform="translate(280.8675 112.44) scale(0.08 -0.08)">
-     <use xlink:href="#STIXGeneral-Regular-14"/>
-     <use xlink:href="#STIXGeneral-Regular-19" transform="translate(50 0)"/>
-     <use xlink:href="#STIXGeneral-Regular-3" transform="translate(100 0)"/>
-     <use xlink:href="#STIXGeneral-Regular-49" transform="translate(125 0)"/>
-     <use xlink:href="#STIXGeneral-Regular-44" transform="translate(155.703125 0)"/>
-     <use xlink:href="#STIXGeneral-Regular-46" transform="translate(200.109375 0)"/>
-     <use xlink:href="#STIXGeneral-Regular-57" transform="translate(244.515625 0)"/>
-     <use xlink:href="#STIXGeneral-Regular-52" transform="translate(272.109375 0)"/>
-     <use xlink:href="#STIXGeneral-Regular-55" transform="translate(322.109375 0)"/>
-     <use xlink:href="#STIXGeneral-Regular-56" transform="translate(355.40625 0)"/>
+    <!-- 3 angles -->
+    <g style="fill: #191919" transform="translate(283.4275 112.44) scale(0.08 -0.08)">
+     <use xlink:href="#STIXGeneral-Regular-16"/>
+     <use xlink:href="#STIXGeneral-Regular-3" transform="translate(50 0)"/>
+     <use xlink:href="#STIXGeneral-Regular-44" transform="translate(75 0)"/>
+     <use xlink:href="#STIXGeneral-Regular-51" transform="translate(119.40625 0)"/>
+     <use xlink:href="#STIXGeneral-Regular-4a" transform="translate(169.40625 0)"/>
+     <use xlink:href="#STIXGeneral-Regular-4f" transform="translate(219.203125 0)"/>
+     <use xlink:href="#STIXGeneral-Regular-48" transform="translate(247 0)"/>
+     <use xlink:href="#STIXGeneral-Regular-56" transform="translate(291.40625 0)"/>
     </g>
    </g>
    <g id="text_22">
@@ -2159,36 +2274,6 @@ z
    <g id="text_33">
     <!-- 49 samples -->
     <g style="fill: #191919" transform="translate(278.763125 207.48) scale(0.08 -0.08)">
-     <defs>
-      <path id="STIXGeneral-Regular-1c" d="M 378 -141 
-L 358 -13 
-Q 1094 115 1603 608 
-Q 2112 1101 2304 1882 
-Q 1933 1517 1344 1517 
-Q 826 1517 509 1875 
-Q 192 2234 192 2816 
-Q 192 3462 573 3894 
-Q 954 4326 1523 4326 
-Q 2131 4326 2528 3840 
-Q 2938 3328 2938 2522 
-Q 2938 1958 2742 1462 
-Q 2547 966 2170 621 
-Q 1773 262 1395 105 
-Q 1018 -51 378 -141 
-z
-M 2317 2272 
-L 2317 2522 
-Q 2317 4147 1472 4147 
-Q 1171 4147 1005 3930 
-Q 909 3802 845 3546 
-Q 781 3290 781 3034 
-Q 781 2464 995 2128 
-Q 1210 1792 1568 1792 
-Q 1824 1792 2070 1917 
-Q 2317 2042 2317 2272 
-z
-" transform="scale(0.015625)"/>
-     </defs>
      <use xlink:href="#STIXGeneral-Regular-17"/>
      <use xlink:href="#STIXGeneral-Regular-1c" transform="translate(50 0)"/>
      <use xlink:href="#STIXGeneral-Regular-3" transform="translate(100 0)"/>
@@ -2205,41 +2290,6 @@ z
     <!-- natural order -->
     <g style="fill: #191919" transform="translate(276.108125 241.68) scale(0.08 -0.08)">
      <defs>
-      <path id="STIXGeneral-Regular-51" d="M 3104 0 
-L 1773 0 
-L 1779 96 
-Q 2016 115 2096 233 
-Q 2176 352 2176 672 
-L 2176 1946 
-Q 2176 2592 1709 2592 
-Q 1549 2592 1408 2515 
-Q 1267 2438 1050 2227 
-L 1050 461 
-Q 1050 269 1136 192 
-Q 1222 115 1466 96 
-L 1466 0 
-L 115 0 
-L 115 96 
-Q 358 115 435 214 
-Q 512 314 512 602 
-L 512 2157 
-Q 512 2394 467 2483 
-Q 422 2573 288 2573 
-Q 160 2573 102 2547 
-L 102 2656 
-Q 550 2784 979 2944 
-L 1030 2925 
-L 1030 2426 
-L 1037 2426 
-Q 1491 2944 1958 2944 
-Q 2323 2944 2518 2688 
-Q 2714 2432 2714 1958 
-L 2714 544 
-Q 2714 288 2790 205 
-Q 2867 122 3104 96 
-L 3104 0 
-z
-" transform="scale(0.015625)"/>
       <path id="STIXGeneral-Regular-47" d="M 3142 269 
 L 2202 -64 
 L 2176 -45 
