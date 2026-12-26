@@ -7,15 +7,20 @@ Icarus can't use these files as they come from LibreLane and the foundry:
 - It splits the name of a cell at every dot, also where a dot is part of the name.
 - It passes over delays with a condition, and if two lines give delays for the
   same pins, it keeps only the last one.
-- It searches all cells for each delay. More than half of them only fill the space
-  between the others, and most wires have a delay of 0.000 ns.
+- For each delay, it searches all cells of a module. A finished layout has them all
+  in one, more than half of them only fill the space between the others, and most
+  wires have a delay of 0.000 ns. So this takes long.
 - It doesn't know all the kinds of timing path in the foundry's models.
 
-So this writes copies to FOLDER. In netlist.v and delays.sdf, names have letters,
-digits and underscores only, and cells without a function are left out. delays.sdf has one line for each path through a cell,
-with the smallest and the largest delay among its lines, and one for each wire
-with a delay. In cells.v, each model has the paths that the SDF file has delays
-for. Its logic stays as it is.
+So this writes copies to FOLDER:
+
+- netlist.v has the same cells and wires, without the cells that have no function.
+  Names consist of letters, digits and underscores only. The cells stand in groups,
+  each in a module of its own, but the wires stay in the main module.
+- delays.sdf has one line for each path through a cell, with the smallest and the
+  largest delay among its lines, and one for each wire with a delay.
+- cells.v has the foundry's models with the paths that the SDF file has delays for.
+  Their logic stays as it is.
 
 Compile them with -gspecify and -ginterconnect, and with -Tmax for the largest
 delays or -Tmin for the smallest. This needs Icarus 13, because older versions
@@ -23,6 +28,7 @@ leave out the delays of the wires. Icarus never checks setup and hold times.
 """
 
 import argparse
+import math
 import re
 from pathlib import Path
 
@@ -30,6 +36,8 @@ from pathlib import Path
 PLACE = re.compile(r"((?:\\.|[^\\.])+)((?:\.[\w\[\]]+)?)")
 # A cell without pins, or an antenna diode
 FILLER = re.compile(r"^ *(?:\w+__antenna \\?(\S+) +\([^;]*\)|\w+ \\?(\S+) +\(\));\n", re.M)
+CELL = re.compile(r"^ *(?!module )(\w+) (\w+) +\(([^;]*)\);\n", re.M)
+WIRE = re.compile(r"(?<![\w'.])[A-Za-z_]\w*")  # in the connections of a cell, such as .A(clk), .B(1'b0)
 LINE = re.compile(
     r'\(CELLTYPE "(?P<kind>\w+)"\)'
     r"|\(INSTANCE (?P<cell>\S+)\)"
@@ -82,18 +90,45 @@ def read_sdf(text, names, fillers):
     return wires, cells
 
 
-def write_sdf(design, wires, cells):
+def group_cells(netlist, design):
+    """Put the cells of a netlist with plain names into groups. Return the new netlist and {cell: group}.
+
+    A group has no ports. Its cells name the wires of the main module in full, as in `fft64.clk`.
+    """
+    cells = CELL.findall(netlist)
+    size = math.isqrt(len(cells)) + 1
+    prefix = "cells"
+    while prefix in netlist:
+        prefix += "_"
+    groups, modules, instances = {}, [], []
+    for start in range(0, len(cells), size):
+        group = f"{prefix}{start // size}"
+        instances.append(f" {design}_{group} {group} ();\n")
+        modules.append(f"\nmodule {design}_{group};\n")
+        for kind, cell, connections in cells[start:start + size]:
+            groups[cell] = group
+            modules.append(f" {kind} {cell} ({WIRE.sub(rf'{design}.\g<0>', connections)});\n")
+        modules.append("endmodule\n")
+    body, end, rest = CELL.sub("", netlist).partition("endmodule")
+    return "".join([body, *instances, end, rest, *modules]), groups
+
+
+def write_sdf(design, wires, cells, groups):
     def span(values):
         return f"({min(values)}:{min(values)}:{max(values)})" if values else "()"
+
+    def path(place):
+        cell = place.partition(".")[0]
+        return f"{groups[cell]}.{place}" if cell in groups else place
 
     lines = [
         "(DELAYFILE", ' (SDFVERSION "3.0")', " (DIVIDER .)", " (TIMESCALE 1ns)",
         " (CELL", f'  (CELLTYPE "{design}")', "  (INSTANCE)", "  (DELAY (ABSOLUTE",
-        *(f"   (INTERCONNECT {start} {end} {delays})" for start, end, delays in wires), "  ))", " )",
+        *(f"   (INTERCONNECT {path(start)} {path(end)} {delays})" for start, end, delays in wires), "  ))", " )",
     ]
     for cell, (kind, paths) in cells.items():
         if paths:
-            lines += [" (CELL", f'  (CELLTYPE "{kind}")', f"  (INSTANCE {cell})", "  (DELAY (ABSOLUTE"]
+            lines += [" (CELL", f'  (CELLTYPE "{kind}")', f"  (INSTANCE {path(cell)})", "  (DELAY (ABSOLUTE"]
             lines += [f"   (IOPATH {start} {end} {span(rises)} {span(falls)})" for (start, end), (rises, falls) in paths.items()]
             lines += ["  ))", " )"]
     return "\n".join([*lines, ")\n"])
@@ -138,15 +173,17 @@ def write_models(models, cells):
 
 
 def main(netlist, sdf, models, output):
-    netlist = netlist.read_text()
+    netlist, sdf = netlist.read_text(), sdf.read_text()
     names = plain_names(netlist)
     fillers = {names.get(cell, cell) for found in FILLER.findall(netlist) for cell in found if cell}
-    wires, cells = read_sdf(sdf.read_text(), names, fillers)
-    design = re.search(r'\(DESIGN "(\w+)"\)', sdf.read_text())[1]
+    wires, cells = read_sdf(sdf, names, fillers)
+    design = re.search(r'\(DESIGN "(\w+)"\)', sdf)[1]
+    netlist = re.sub(r"\\(\S+)", lambda name: names[name[1]], FILLER.sub("", netlist))
+    netlist, groups = group_cells(netlist, design)
     files = {
-        "netlist.v": re.sub(r"\\(\S+)", lambda name: names[name[1]], FILLER.sub("", netlist)),
+        "netlist.v": netlist,
         "cells.v": write_models([file.read_text() for file in models], cells),
-        "delays.sdf": write_sdf(design, wires, cells),
+        "delays.sdf": write_sdf(design, wires, cells, groups),
     }
     output.mkdir(parents=True, exist_ok=True)
     for name, text in files.items():

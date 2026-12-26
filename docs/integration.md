@@ -119,7 +119,7 @@ vvp test/timed_tb
 
 `max_ss_125C_4v50` is the slowest corner. For the fastest one, use `min_ff_n40C_5v50` and `-Tmin`. For 64 points this takes about a minute. The time grows quickly with the size of the FFT.
 
-`gf180fft.annotate` prepares three files, because Icarus can't use the original ones as they are. In the netlist and the SDF file, it replaces names that contain dots or brackets, such as `u_stage0.g_line[3].u_gate`. In the foundry's models, it writes the timing paths in a form that Icarus can read. It changes no delay, but where one depends on the level of another input, both cases get the full range, and `-Tmax` or `-Tmin` picks from it. With SRAM, add the foundry's models of the macros to the command. Other simulators should take the original files, but this project hasn't tried any.
+`gf180fft.annotate` prepares three files, because Icarus can't use the original ones as they are. In the netlist and the SDF file, it replaces names that contain dots or brackets, such as `u_stage0.g_line[3].u_gate`, and puts the cells into groups, because Icarus searches a large module slowly. In the foundry's models, it writes the timing paths in a form that Icarus can read. It changes no delay, but where one depends on the level of another input, both cases get the full range, and `-Tmax` or `-Tmin` picks from it. With SRAM, add the foundry's models of the macros to the command. Other simulators should take the original files, but this project hasn't tried any.
 
 Icarus doesn't check setup and hold times. This project's own check does. It runs the same testbench in all nine corners and reports data that reaches a register too late or too soon. For 64 points it takes a few minutes:
 

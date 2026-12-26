@@ -187,7 +187,7 @@ def run_benches(netlist, models, tmp_path, *options, icarus="", inputs_change=0,
     assert text.count("    fft64 u_fft (") == 1
     testbench.write_text(text.replace("    fft64 u_fft (", "    chip_as_fft u_fft ("))
     board = tmp_path / "chip_netlist.v"
-    board.write_text(re.sub(r"^module chip_top\b", "module chip_netlist", netlist.read_text(), flags=re.M))
+    board.write_text(re.sub(r"\bchip_top\b", "chip_netlist", netlist.read_text()))
     outputs = []
     benches = ("fft64_tb", ["-Pfft64_tb.MARGIN=0.1", testbench]), ("chip_self_test_tb", [])
     for toplevel, files in benches:
