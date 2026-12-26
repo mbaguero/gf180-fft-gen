@@ -11,6 +11,6 @@
   "fft512": {"design__die__area": 2771920, "design__instance__area__stdcell": 1856360},
   "fft1024": {"design__die__area": 4196800, "design__instance__area__stdcell": 2848170},
   "fft1024-natural": {"design__die__area": 6841150, "design__instance__area__stdcell": 4610980},
-  "fft1024-sram": {"design__die__area": 4707680, "design__instance__area__stdcell": 1981580},
+  "fft1024-sram": {"design__die__area": 4707680, "design__instance__area__stdcell": 1979560},
   "fft1024-natural-sram": {"design__die__area": 7708240, "design__instance__area__stdcell": 2941180}
 }
