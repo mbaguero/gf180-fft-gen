@@ -56,7 +56,8 @@ jobs:
           {"name": "fft512", "options": "--points 512"},
           {"name": "fft1024", "options": "--points 1024"},
           {"name": "fft1024-natural", "options": "--points 1024 --natural-order"},
-          {"name": "fft1024-sram", "options": "--points 1024 --sram 512"}
+          {"name": "fft1024-sram", "options": "--points 1024 --sram 512"},
+          {"name": "fft1024-natural-sram", "options": "--points 1024 --natural-order --sram 480"}
         ]
 
   draw-layout:

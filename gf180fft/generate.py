@@ -334,16 +334,33 @@ def layout_config(config, clock_mhz, modules, lines, macros, latches):
     size = f"""\
 FP_CORE_UTIL: {100 * utilization(lines):g}
 FP_ASPECT_RATIO: {ASPECT_RATIO} # like a quarter-size wafer.space slot"""
+    top_layer = "RT_MAX_LAYER: Metal4"
+    adjustments = """\
+# The router would put nearly all vertical wires on Metal2. Long ones break the
+# antenna rule there, and others take detours that make their signals too slow.
+# With only 40% of its tracks to plan with, it uses Metal4 too. A layer with a 0
+# here gets LibreLane's default, 70% of its tracks.
+GRT_LAYER_ADJUSTMENTS: [0, 0.6, 0, 0, 0] # Metal1 to Metal5"""
     if macros:
         places, width, height = floorplan(config, lines, macros)
         size = f"""\
 # The macros have fixed places, so the layout has a fixed size.
 FP_SIZING: absolute
 DIE_AREA: [0, 0, {width:.2f}, {height:.2f}]"""
+        top_layer = f"""\
+# OpenROAD never plans wires over a macro on the highest layer that it may use. If
+# that were Metal4, the wires to the macros' pins would go around the macros, up to
+# 250 um farther. So this allows Metal5 too, but blocks all of it.
+RT_MAX_LAYER: Metal5
+ROUTING_OBSTRUCTIONS: [[Metal5, 0, 0, {width:.2f}, {height:.2f}]]"""
+        adjustments = """\
+# The router would put nearly all vertical wires on Metal2. Long ones break the
+# antenna rule there. With only 40% of its tracks to plan with, it uses Metal4 too.
+# It may plan with 90% of the tracks on Metal3 and Metal4. With LibreLane's
+# default of 70%, the gaps between the macros fill up, and a wire that finds no
+# room there goes all the way around or across a macro and back.
+GRT_LAYER_ADJUSTMENTS: [0, 0.6, 0.1, 0.1, 0] # Metal1 to Metal5"""
     sources = "\n".join(f"- dir::rtl/{module}.v" for module in modules)
-    # Faster clocks and SRAM macros take more current than the kit's own straps of
-    # 1.6 um may carry.
-    strap_width = 3.2 if clock_mhz > 40 or macros else 1.6
     # The multipliers of wider words are too slow for more. The repair would still
     # try, and enlarge so many gates that other nets become too slow.
     setup_margin = 1.5 if config.width + config.twiddle_width <= 40 else 0.5
@@ -380,11 +397,13 @@ SIGNOFF_SDC_FILE: dir::{name}.sdc
 
 {size}
 PL_TARGET_DENSITY_PCT: {100 * utilization(lines) + 10:g}
-PDN_VWIDTH: {strap_width} # um, for the power straps on Metal4
+# The power straps on Metal4, in um. The kit's own ones are 1.6 um wide, and can
+# only just carry the current at 40 MHz.
+PDN_VWIDTH: 3.2
 # Leave the top metal to the chip that uses the finished block, for power straps
 # and wires that cross it.
 PDN_MULTILAYER: false
-RT_MAX_LAYER: Metal4
+{top_layer}
 
 # Check every corner, and synthesize for the slow one.
 TIMING_VIOLATION_CORNERS: ["*"]
@@ -478,10 +497,7 @@ GRT_RESIZER_HOLD_SLACK_MARGIN: 0.15
 
 # The first routes of larger FFTs don't quite fit, but the final ones do.
 GRT_ALLOW_CONGESTION: true
-# The router would put nearly all vertical wires on Metal2. Long ones break the
-# antenna rule there, and others take detours that make their signals too slow.
-# With only 40% of its tracks to plan with, it uses Metal4 too.
-GRT_LAYER_ADJUSTMENTS: [0, 0.6, 0, 0, 0] # Metal1 to Metal5
+{adjustments}
 
 # Each round adds antenna diodes and reroutes, which can expose another net. This
 # allows for ten rounds, two in each of the steps above. Three were too few.
