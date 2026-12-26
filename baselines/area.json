@@ -1,14 +1,14 @@
 {
   "multiplier": {"design__die__area": 175204, "design__instance__area__stdcell": 85887.2},
-  "fft16": {"design__die__area": 440471, "design__instance__area__stdcell": 289229},
-  "fft32": {"design__die__area": 765721, "design__instance__area__stdcell": 510689},
-  "fft64": {"design__die__area": 924833, "design__instance__area__stdcell": 625803},
-  "fft64-natural": {"design__die__area": 1114840, "design__instance__area__stdcell": 763545},
-  "fft64-24bit": {"design__die__area": 1653690, "design__instance__area__stdcell": 1150440},
-  "fft64-flipflops": {"design__die__area": 1080040, "design__instance__area__stdcell": 643352},
-  "fft128": {"design__die__area": 1389380, "design__instance__area__stdcell": 942524},
-  "fft256": {"design__die__area": 1815210, "design__instance__area__stdcell": 1226030},
-  "fft512": {"design__die__area": 2789700, "design__instance__area__stdcell": 1880950},
-  "fft1024": {"design__die__area": 4230070, "design__instance__area__stdcell": 2896700},
-  "fft1024-natural": {"design__die__area": 6879290, "design__instance__area__stdcell": 4703780}
+  "fft16": {"design__die__area": 440946, "design__instance__area__stdcell": 290269},
+  "fft32": {"design__die__area": 761715, "design__instance__area__stdcell": 510134},
+  "fft64": {"design__die__area": 929233, "design__instance__area__stdcell": 626420},
+  "fft64-natural": {"design__die__area": 1118830, "design__instance__area__stdcell": 767473},
+  "fft64-24bit": {"design__die__area": 1637540, "design__instance__area__stdcell": 1165910},
+  "fft64-flipflops": {"design__die__area": 1080300, "design__instance__area__stdcell": 645005},
+  "fft128": {"design__die__area": 1384220, "design__instance__area__stdcell": 929129},
+  "fft256": {"design__die__area": 1808420, "design__instance__area__stdcell": 1216170},
+  "fft512": {"design__die__area": 2765340, "design__instance__area__stdcell": 1837700},
+  "fft1024": {"design__die__area": 4187300, "design__instance__area__stdcell": 2798450},
+  "fft1024-natural": {"design__die__area": 6832860, "design__instance__area__stdcell": 4618210}
 }
