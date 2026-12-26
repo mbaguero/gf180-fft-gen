@@ -8,7 +8,6 @@ The builder agent takes the first item under "Ready". Reorder the list to change
 2. **Try the router settings of the SRAM layouts for every FFT.** There, planning with 90% of the tracks on Metal3 and Metal4 instead of 70% made wires shorter. Done when the layouts of 64, 256 and 1024 points show whether it helps without SRAM too, and the generator uses the better setting.
 3. **Fix the antenna errors that keep coming back.** Now and then, one long Metal2 wire on a small gate breaks the antenna rule, and every repair round puts its diode where it doesn't help. Done when a layout that is stuck this way becomes clean without changing its placement.
 4. **Leave more hold slack at large sizes.** At 1024 points only 0.05 to 0.09 ns are left. Done when every nightly layout has at least 0.1 ns, and no block grows by more than 1%.
-5. **Measure the voltage drop inside a block.** LibreLane's report assumes a perfect supply along each whole power strap. Feed the block only where a chip's own straps cross it, as `scripts/power.py` does for the current. Done when the guide lists the largest drop for each size, and a layout fails if the drop is larger than the timing corners allow for.
 
 ## Later, needs the owner first
 

@@ -48,6 +48,28 @@ def test_power_of_unrecorded_pins_is_refused(recorded, missing):
         power.read_report(REPORT.format(recorded=recorded, missing=missing))
 
 
+DROPS = """\
+########## IR report #################
+Net              : {net}
+Corner           : default
+Total power      : 2.15e-01 W
+Supply voltage   : {supply} V
+Worstcase voltage: {worst} V
+Average voltage  : {average} V
+Average IR drop  : 5.80e-04 V
+Worstcase IR drop: {drop} V
+Percentage drop  : 0.04 %
+######################################
+"""
+
+
+def test_voltage_drops():
+    first = DROPS.format(net="VDD", supply="5.00e+00", worst="5.00e+00", average="5.00e+00", drop="2.37e-03")
+    second = DROPS.format(net="VSS", supply="0.00e+00", worst="1.63e-03", average="5.64e-04", drop="1.63e-03")
+    assert power.read_drops(REPORT.format(recorded=58940, missing=0) + first + second) == [0.00237, 0.00163]
+    assert power.read_drops(REPORT.format(recorded=58940, missing=0)) == []
+
+
 MACRO_POWER = """\
     internal_power() {{
         when : "{when}";

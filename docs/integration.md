@@ -264,6 +264,8 @@ Without samples, nearly all registers have their clock stopped, so an FFT takes 
 
 The script also checks the block's own power wires. A steady current slowly wears a wire out, so the foundry limits how much each one may carry. The script finds the largest current in the straps, rails and vias while the FFT is busy, and fails if one is over the limit at 125 °C. This assumes that the chip brings power across the block, as [described below](#as-a-finished-block-in-a-chip), and tries several places for the chip's straps. With SRAM it takes 10 minutes or more.
 
+The same check covers the voltage that the wires cost. At 40 MHz, a cell loses at most 5 mV of its 5 V inside the block at every size, so nearly all of the 10% that the slowest corner allows for is left for your chip. The check fails above 50 mV. This is an average over many clocks. The current is much higher right after each clock edge, which the check doesn't show.
+
 ### Together with your logic
 
 The [example chip](../examples/chip/README.md) does this. Its core is one layout with an FFT, the logic for the pins and a self-test. Start from a copy of `config.yaml`, `fft64.sdc`, `synthesis.abc` and `clock_gate.v`. Set `DESIGN_NAME` to your top module, add your files to `VERILOG_FILES`, and check `CLOCK_PORT` and `CLOCK_PERIOD`. The other settings were tuned for an FFT alone, so they may not suit your design. With SRAM, also put the FFT's instance name in front of each name under `instances`, as in `u_fft.u_stage0.u_delay`.
