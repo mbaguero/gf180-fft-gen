@@ -12,14 +12,10 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Clean layouts that no workflow repeats, in um2. For 40 MHz, if nothing else is given.
 TRIALS = {
-    "--points 64 --width 8 --twiddle-width 8": 404562,
-    "--points 64 --width 12 --twiddle-width 12": 640893,
-    "--points 64 --width 20 --twiddle-width 20": 1277310,
     "--points 256 --latches off": 2262080,
     "--points 64 --width 24 --twiddle-width 24 --latches off": 2118450,
     "--points 16 --clock-mhz 60": 484831,
     "--points 32 --clock-mhz 60": 835816,
-    "--points 64 --clock-mhz 60": 1004630,
     "--points 128 --clock-mhz 60": 1494160,
     "--points 64 --natural-order --clock-mhz 60": 1198760,
 }
@@ -29,7 +25,7 @@ def finished_layouts():
     """Return {generator options: area in um2} for every FFT with a recorded layout."""
     recorded = json.loads((ROOT / "baselines" / "area.json").read_text())
     workflows = "".join(
-        (ROOT / ".github" / "workflows" / f"{name}.yml").read_text() for name in ("checks", "nightly")
+        (ROOT / ".github" / "workflows" / f"{name}.yml").read_text() for name in ("checks", "nightly", "monthly")
     )
     designs = re.findall(r'"name": "([^"]+)", "options": "([^"]+)"', workflows)
     return {options: recorded[name]["design__die__area"] for name, options in designs} | TRIALS

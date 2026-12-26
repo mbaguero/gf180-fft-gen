@@ -1,0 +1,24 @@
+name: Monthly
+
+# Layouts with other word lengths and with a faster clock. Most changes affect
+# them no more than those of every night. A scheduled run can start hours late.
+on:
+  schedule:
+    - cron: "47 8 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  layout:
+    name: Layout
+    uses: ./.github/workflows/layout.yml
+    with:
+      designs: >-
+        [
+          {"name": "fft64-8bit", "options": "--points 64 --width 8 --twiddle-width 8"},
+          {"name": "fft64-12bit", "options": "--points 64 --width 12 --twiddle-width 12"},
+          {"name": "fft64-20bit", "options": "--points 64 --width 20 --twiddle-width 20"},
+          {"name": "fft64-60mhz", "options": "--points 64 --clock-mhz 60"}
+        ]

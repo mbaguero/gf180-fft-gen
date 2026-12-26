@@ -230,7 +230,7 @@ The project's own layouts run at 40 MHz. These clocks gave a clean layout too, w
 
 Slack is what the slowest path has left in the slowest of the nine corners. It changes by up to 2 ns between two similar layouts, because small differences lead the tools to other gates and wires. So if yours misses its clock by a few tenths of a nanosecond, a slightly different clock may already do.
 
-Above 50 MHz, the generator chooses faster logic, which makes a block 5 to 9% larger. It also does so above 35 MHz if a sample and a factor have more than 40 bits together. A faster clock takes more power. The project doesn't repeat these layouts every night, so check your own.
+Above 50 MHz, the generator chooses faster logic, which makes a block 5 to 9% larger. It also does so above 35 MHz if a sample and a factor have more than 40 bits together. A faster clock takes more power. The project repeats only the 64-point layout at 60 MHz, once a month, so check your own.
 
 ### What comes out
 
