@@ -310,13 +310,21 @@ A generated FFT comes with its own `config.yaml`, so it builds the same way. [Th
 
 <p align="center"><img src="docs/figures/chip.svg" width="640" alt="Map of the example chip. Pads for data, handshakes, clock, reset and power surround the core. In it, each stage of the FFT fills an area of its own."></p>
 
-**Figure 12.** The finished layout of the example chip, and what its pads are for. The stages of the FFT have the colors of Figure 1a. Gray cells take in the samples, send out the results and test the chip. Filler and the clock tree are left blank.
+**Figure 12.** The finished layout of the example chip, and what its pads are for. The stages of the FFT have the colors of Figure 1a. Gray cells connect the stages, take in the samples, send out the results or test the chip. Filler and the clock tree are left blank.
 
 **Pins.** Besides clock and reset, the FFT has 69 signals, but the slot has only 42 pins for them. So each sample crosses the pins in two halves, first the real part and then the imaginary part. At 40 MHz, that makes 20 million samples per second, half of what the FFT can do.
 
 **Self-test.** The pins are too slow to try the FFT at full speed, so the chip can also test itself. Shift registers with feedback do most of the work, as in many chips [[9]](#references). One of them makes a pseudorandom sample on every clock, for 256 frames. The other condenses all results into a signature of 32 bits. If that isn't the expected one, the chip is broken or its clock is too fast. In simulations of the FFT with one stuck gate each, the test caught 472 of 480 faults.
 
 **Design rules.** Clean has one exception here. Magic, one of the two tools that check the design rules, reports errors inside the foundry's own bond pads. The other tool uses the foundry's rules and accepts the pads, so these errors are left out.
+
+**A finished FFT.** The chip above is laid out in one piece, with the FFT as logic. It can also take the FFT as a [finished block](examples/chip/README.md#with-a-finished-fft), which stays the same however often the rest of the chip changes. That layout is clean too, and passes the precheck. The block takes 0.92 mm² of the chip's core of 1.73 mm², and the chip's own logic only 0.04 mm².
+
+<p align="center"><img src="docs/figures/chip-cores.svg" width="640" alt="Maps of the cores of two chips. In the first, each stage of the FFT fills an area of its own, with irregular edges, and the stages spread over most of the core. In the second, the same stages fill a rectangle in the lower part, with a few other cells around it."></p>
+
+**Figure 13.** The core of the example chip, with the FFT (a) as logic and (b) as a finished block, which is the layout of Figure 1. Gray cells belong to no stage. In (b), the ones outside the block are all that the chip itself adds.
+
+While LibreLane lays out such a chip, it knows the block only from its timing models. These are a little off, so the chip asks for more hold slack than usual. The last timing check goes through the block's own gates and wires instead. In the slowest corner, it leaves 1.87 ns of setup slack, against 2.43 ns with the FFT as logic. [The integration guide](docs/integration.md#as-a-finished-block-in-a-chip) explains how to do the same in another chip.
 
 ## Milestones
 
@@ -333,7 +341,7 @@ A generated FFT comes with its own `config.yaml`, so it builds the same way. [Th
 
 Every pull request runs lint, simulation, layout and a simulation of the finished netlist. A layout also fails when its block or its cells are more than 5% larger than [baselines/area.json](baselines/area.json) records. If a design has a good reason to grow, record its new area there. Changes to the checks themselves, and to recorded values, also need the owner's approval.
 
-Each night, a longer run tests random sizes and widths, and lays out the finished FFTs that pull requests don't. It also builds the [example chip](#an-example-chip) and runs wafer.space's precheck on it. To replay the random tests, use the seed they printed:
+Each night, a longer run tests random sizes and widths, and lays out the finished FFTs that pull requests don't. It also builds both versions of the [example chip](#an-example-chip) and runs wafer.space's precheck on them. To replay the random tests, use the seed they printed:
 
 ```
 python3 scripts/nightly.py --seed 123 --count 42
