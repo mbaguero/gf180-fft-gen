@@ -102,7 +102,8 @@ module {name}_tb;
     initial begin
         $readmemh({{FOLDER, "/samples.hex"}}, samples);
         $readmemh({{FOLDER, "/results.hex"}}, results);
-        #(2 * PERIOD + 2) rst = 1'b0;
+        repeat (2) @(posedge clk);
+        rst <= #2 1'b0;
     end
 
     always @(posedge clk) if (!rst) begin
