@@ -327,6 +327,9 @@ stime -p
 def layout_config(config, clock_mhz, modules, lines, macros, latches):
     name = module_name(config)
     sources = "\n".join(f"- dir::rtl/{module}.v" for module in modules)
+    # The multipliers of wider words are too slow for more. The repair would still
+    # try, and enlarge so many gates that other nets become too slow.
+    setup_margin = 1.5 if config.width + config.twiddle_width <= 40 else 0.5
     # The straps over SRAM macros need the top metal.
     layers = "" if macros else """\
 # Leave the top metal to the chip that uses the finished block, for power straps
@@ -452,10 +455,10 @@ LAYERS_RC:
     Metal4: {{res: 0.2256, cap: 1.35e-4}}
     Metal5: {{res: 0.0586, cap: 1.42e-4}}
 
-# Aim for some slack in every corner, because the routed wires differ a little
-# from the estimates used for the repair.
-PL_RESIZER_SETUP_SLACK_MARGIN: 0.5
-GRT_RESIZER_SETUP_SLACK_MARGIN: 0.5
+# Aim for some slack in every corner, because the repair works with estimates.
+# The final wires can take most of a nanosecond of the setup slack away.
+PL_RESIZER_SETUP_SLACK_MARGIN: {setup_margin}
+GRT_RESIZER_SETUP_SLACK_MARGIN: {setup_margin}
 PL_RESIZER_HOLD_SLACK_MARGIN: 0.15
 GRT_RESIZER_HOLD_SLACK_MARGIN: 0.15
 
