@@ -34,6 +34,7 @@ DATA = HERE / "data"
 sys.path[:0] = [str(HERE), str(HERE.parent.parent)]
 
 import tables
+from gf180fft.accuracy import signal_to_noise_db
 from gf180fft.generate import BUTTERFLY_LATENCY, INPUT_LATENCY, ROTATOR_LATENCY, generate, plan_stages, reorder_delays
 from gf180fft.latches import lanes_and_stages
 from layout_data import KINDS
@@ -547,7 +548,7 @@ def draw_area():
                 left += 100 * area / size
         sizes.barh(place, size, height=0.62, color="#a8a8a8")
         sizes.annotate(f"{size:.2f}", (size, place), (3, 0), textcoords="offset points", va="center")
-    names = [f"{points} points{variant}".replace(", ", ",\n") for points, variant in designs]
+    names = [f"{points} points{variant}".replace(" order, ", ", ").replace(", ", ",\n", 1) for points, variant in designs]
     shares.set_yticks(range(len(designs)), names, linespacing=1)
     shares.set(xlim=(0, 100))
     shares.set_xticks(range(0, 101, 25), [f"{share}%" for share in range(0, 101, 25)])
@@ -562,6 +563,34 @@ def draw_area():
         axes.spines[:].set_visible(False)
         axes.tick_params(length=0)
     add_legend(figure, (SRAM, *FUNCTIONS.values()), space=0.8)
+    return figure
+
+
+def draw_word_length():
+    """What an FFT of 64 points takes with each word length, and how accurate it is."""
+    figure = plt.figure(figsize=(WIDTH, 2.75))
+    left, right = (figure.add_axes((x, 0.3, 0.4, 0.6)) for x in (0.08, 0.59))
+    places, sizes, powers = range(len(tables.WORD_LENGTHS)), [], []
+    for place, name in zip(places, tables.WORD_LENGTHS.values()):
+        results, _, kind = read_layout(name)
+        site, bottom = results["site_um"][0] * results["site_um"][1] / 1e6, 0
+        for function, (_, color) in FUNCTIONS.items():
+            area = np.count_nonzero(kind == KINDS.index(function)) * site
+            left.bar(place, area, bottom=bottom, width=0.62, color=color, edgecolor="white", linewidth=0.8)
+            bottom += area
+        right.bar(place, results["power"]["busy_mw"], width=0.62, color=BLUE)
+        sizes.append(f"{bottom:.2f}")
+        powers.append(f"{results['power']['busy_mw']:.0f}")
+    for axes, values, title in ((left, sizes, "(a) Area of the cells (mm²)"), (right, powers, "(b) Power, busy (mW)")):
+        for place, value in zip(places, values):
+            axes.annotate(value, (place, float(value)), (0, 3), textcoords="offset points", ha="center")
+        axes.set_title(title, loc="left", fontsize=9, fontweight="bold", pad=8)
+        axes.set_xticks(places, [f"{bits} bits\n{signal_to_noise_db(Config(64, bits, bits)):.0f} dB" for bits in tables.WORD_LENGTHS])
+        axes.set(yticks=[])
+        axes.margins(x=0.03, y=0.08)
+        axes.spines[["top", "right", "left"]].set_visible(False)
+        axes.tick_params(length=0)
+    add_legend(figure, FUNCTIONS.values())
     return figure
 
 
@@ -822,6 +851,7 @@ FIGURES = {
     "layout": draw_layout,
     "area": draw_area,
     "progress": draw_progress,
+    "word-length": draw_word_length,
     "sram": draw_sram,
     "chip": draw_chip,
     "chip-cores": draw_chip_cores,
