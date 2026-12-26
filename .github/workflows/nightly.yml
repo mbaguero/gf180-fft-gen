@@ -52,7 +52,9 @@ jobs:
           {"name": "fft64-flipflops", "options": "--points 64 --latches off"},
           {"name": "fft128", "options": "--points 128"},
           {"name": "fft256", "options": "--points 256"},
-          {"name": "fft512", "options": "--points 512"}
+          {"name": "fft512", "options": "--points 512"},
+          {"name": "fft1024", "options": "--points 1024"},
+          {"name": "fft1024-natural", "options": "--points 1024 --natural-order"}
         ]
 
   chip:

@@ -8,5 +8,7 @@
   "fft64-flipflops": {"design__die__area": 1080040, "design__instance__area__stdcell": 643352},
   "fft128": {"design__die__area": 1389380, "design__instance__area__stdcell": 942524},
   "fft256": {"design__die__area": 1815210, "design__instance__area__stdcell": 1226030},
-  "fft512": {"design__die__area": 2789700, "design__instance__area__stdcell": 1880950}
+  "fft512": {"design__die__area": 2789700, "design__instance__area__stdcell": 1880950},
+  "fft1024": {"design__die__area": 4230070, "design__instance__area__stdcell": 2896700},
+  "fft1024-natural": {"design__die__area": 6879290, "design__instance__area__stdcell": 4703780}
 }

@@ -32,7 +32,7 @@ def utilization(lines):
 def cell_area(config, lines):
     """Estimate the area of the synthesized cells in um2. `lines` are the design's delay lines.
 
-    The factors are fitted to layouts for 40 MHz of 16 to 512 points, and of 64
+    The factors are fitted to layouts for 40 MHz of 16 to 1024 points, and of 64
     points with 8 to 24 bits. The result is within 5% of each of them.
     """
     rotators = (config.stages - 1) // 2
