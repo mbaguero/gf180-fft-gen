@@ -516,8 +516,8 @@ LAYERS_RC:
 # The final wires can take most of a nanosecond of the setup slack away.
 PL_RESIZER_SETUP_SLACK_MARGIN: {setup_margin}
 GRT_RESIZER_SETUP_SLACK_MARGIN: {setup_margin}
-PL_RESIZER_HOLD_SLACK_MARGIN: 0.15
-GRT_RESIZER_HOLD_SLACK_MARGIN: 0.15
+PL_RESIZER_HOLD_SLACK_MARGIN: 0.2
+GRT_RESIZER_HOLD_SLACK_MARGIN: 0.2
 
 # The first routes of larger FFTs don't quite fit, but the final ones do.
 GRT_ALLOW_CONGESTION: true
