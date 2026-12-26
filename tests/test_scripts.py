@@ -133,6 +133,21 @@ def test_nightly_seed_replays_the_same_run():
     assert set(latches) == {"auto", "off"}
 
 
+def test_nightly_draws_a_layout():
+    drawn = [nightly.draw_layout(seed) for seed in range(30)]
+    assert drawn == [nightly.draw_layout(seed) for seed in range(30)]
+    parts = " ".join(drawn).split()
+    assert {"--inverse", "--natural-order", "auto", "off"} < set(parts)
+    assert {str(size) for size in nightly.SIZES[:-1]} <= {b for a, b in zip(parts, parts[1:]) if a == "--points"}
+
+
+def test_nightly_prints_the_layout_for_the_workflow(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["nightly.py", "--seed", "7", "--layout"])
+    nightly.main()
+    [design] = json.loads(capsys.readouterr().out)
+    assert design == {"name": "random", "options": nightly.draw_layout(7)}
+
+
 def test_nightly_reports_a_broken_design(monkeypatch):
     def broken(config, folder, latches):
         files = generate(config, folder, latches=latches)
