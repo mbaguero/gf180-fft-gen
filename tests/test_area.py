@@ -21,6 +21,7 @@ TRIALS = {
     "--points 32 --clock-mhz 60": 835816,
     "--points 64 --clock-mhz 60": 1004630,
     "--points 128 --clock-mhz 60": 1494160,
+    "--points 64 --natural-order --clock-mhz 60": 1198760,
 }
 
 

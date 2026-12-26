@@ -218,19 +218,19 @@ The project's own layouts run at 40 MHz. These clocks gave a clean layout too, w
 
 | Points | Clock | Slack | Block | Power, busy | Also tried |
 | --- | --- | --- | --- | --- | --- |
-| 16 | 55 MHz | 0.33 ns | 0.45 mm² | 168 mW | 60 MHz misses by 1.47 ns |
-| 32 | 50 MHz | 1.21 ns | 0.77 mm² | 231 mW | 55 MHz misses by 1.78 ns |
-| 64 | 50 MHz | 1.63 ns | 0.94 mm² | 276 mW | 55 MHz misses by 0.24 ns |
-| 64, natural order | 50 MHz | 1.46 ns | 1.13 mm² | 331 mW | |
-| 128 | 48 MHz | 1.94 ns | 1.39 mm² | 353 mW | 50 MHz misses by 0.12 ns |
-| 256 | 55 MHz | 0.07 ns | 1.83 mm² | 485 mW | 60 MHz misses by 0.99 ns |
-| 512 | 50 MHz | 0.52 ns | 2.78 mm² | 558 mW | |
+| 16 | 60 MHz | 1.91 ns | 0.48 mm² | 187 mW | |
+| 32 | 60 MHz | 1.46 ns | 0.84 mm² | 303 mW | |
+| 64 | 60 MHz | 1.04 ns | 1.00 mm² | 359 mW | 70 MHz misses by 0.32 ns |
+| 64, natural order | 60 MHz | 0.71 ns | 1.20 mm² | 429 mW | |
+| 128 | 60 MHz | 1.02 ns | 1.49 mm² | 473 mW | |
+| 256 | 55 MHz | 1.14 ns | 1.93 mm² | 493 mW | 60 MHz has signals that change too slowly |
+| 512 | 50 MHz | 0.52 ns | 2.78 mm² | 558 mW | 55 MHz has no slack left, 60 MHz misses by 1.48 ns |
 | 1024 | 50 MHz | 1.14 ns | 4.21 mm² | 635 mW | |
 | 1024, SRAM | 50 MHz | 1.53 ns | 4.71 mm² | 965 mW | |
 
 Slack is what the slowest path has left in the slowest of the nine corners. It changes by up to 2 ns between two similar layouts, because small differences lead the tools to other gates and wires. So if yours misses its clock by a few tenths of a nanosecond, a slightly different clock may already do.
 
-A block for a faster clock is hardly larger, but it takes more power. The project doesn't repeat these layouts every night, so check your own.
+Above 50 MHz, the generator chooses faster logic, which makes a block 5 to 9% larger. It also does so above 35 MHz if a sample and a factor have more than 40 bits together. A faster clock takes more power. The project doesn't repeat these layouts every night, so check your own.
 
 ### What comes out
 
