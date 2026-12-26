@@ -1,0 +1,27 @@
+name: Install Icarus Verilog 13
+description: >-
+  Builds the version that reads the delays of wires in SDF files. Ubuntu 24.04
+  has 12, which can't. ICARUS_13 then names the folder that holds its programs.
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache@v6
+      with:
+        path: ~/icarus-13
+        key: icarus-13.0-ubuntu-24.04
+    - name: Build it
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -y -q autoconf bison flex gperf
+        git init -q "$RUNNER_TEMP/iverilog"
+        cd "$RUNNER_TEMP/iverilog"
+        git fetch -q --depth 1 https://github.com/steveicarus/iverilog dfeee909ed9f20b4870dd93423156c0170c0e1ff # v13_0
+        git checkout -q FETCH_HEAD
+        sh autoconf.sh
+        ./configure --quiet --prefix="$HOME/icarus-13"
+        make -j "$(nproc)" install > build.log 2>&1 || { tail -50 build.log; exit 1; }
+    - shell: bash
+      run: echo "ICARUS_13=$HOME/icarus-13/bin" >> "$GITHUB_ENV"
