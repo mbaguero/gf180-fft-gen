@@ -31,6 +31,9 @@ Pad                    0.00e+00   0.00e+00   0.00e+00   0.00e+00   0.0%
 ----------------------------------------------------------------
 Total                  1.09e-01   3.59e-02   3.39e-06   1.45e-01 100.0%
                           75.2%      24.8%       0.0%
+########## IR report #################
+Total power      : 1.45e-01 W
+Supply voltage   : 5.00e+00 V
 """
 
 
@@ -43,6 +46,88 @@ def test_total_power():
 def test_power_of_unrecorded_pins_is_refused(recorded, missing):
     with pytest.raises(ValueError, match="none for"):
         power.read_report(REPORT.format(recorded=recorded, missing=missing))
+
+
+MACRO_POWER = """\
+    internal_power() {{
+        when : "{when}";
+        rise_power(power_template) {{
+            index_1 ("0.02, 1.547");
+            values  ("{energy}, {energy}");
+        }}
+        fall_power(power_template) {{
+            index_1 ("0.02, 1.547");
+            values  ("{fall}, {fall}");
+        }}
+    }}
+"""
+
+
+def test_macros_take_power_once_for_each_access():
+    accesses = [("!CEN & !GWEN", "939.625"), ("CEN", "0.000343015"), ("!CEN & GWEN", "841.225")]
+    library = "".join(MACRO_POWER.format(when=when, energy=energy, fall=energy) for when, energy in accesses)
+    wanted = "".join(MACRO_POWER.format(when=when, energy=energy, fall=0) for when, energy in accesses)
+    assert power.macro_library(library) == wanted
+    with pytest.raises(ValueError, match="not 6"):
+        power.macro_library(library * 2)
+
+
+LAYOUT = """\
+UNITS DISTANCE MICRONS 2000 ;
+DIEAREA ( 0 0 ) ( 800000 {height} ) ;
+VIAS 3 ;
+    - via1_2_small + VIARULE Via1_GEN_HH + CUTSIZE 520 520  + LAYERS Metal1 Via1 Metal2  + ROWCOL 1 3  ;
+    - via3_4_large + VIARULE Via3_GEN_HH + CUTSIZE 520 520  + LAYERS Metal3 Via3 Metal4  + ROWCOL 4 3  ;
+    - via3_4_unused + VIARULE Via3_GEN_HH + CUTSIZE 520 520  + LAYERS Metal3 Via3 Metal4  + ROWCOL 1 1  ;
+END VIAS
+PINS 1 ;
+    - VDD + NET VDD + SPECIAL + DIRECTION INOUT + USE POWER ;
+END PINS
+SPECIALNETS 2 ;
+    - VDD ( PIN VDD ) ( * VDD ) + USE POWER
+      + ROUTED Metal1 0 + SHAPE STRIPE ( 65120 31360 ) via1_2_small
+      NEW Metal3 0 + SHAPE STRIPE ( 65120 31360 ) via3_4_large
+      NEW Metal1 1200 + SHAPE FOLLOWPIN ( 13440 31360 ) ( 786240 31360 )
+      NEW Metal4 3200 + SHAPE STRIPE ( 65120 30160 ) ( 65120 600000 )
+      NEW Metal4 3200 + SHAPE STRIPE ( 372320 30160 ) ( * 600000 ) ;
+    - VSS ( PIN VSS ) ( * VSS ) + USE GROUND
+      + ROUTED Metal1 1200 + SHAPE FOLLOWPIN ( 13440 39200 ) ( 786240 39200 )
+      NEW Metal4 {width} + SHAPE STRIPE ( 71720 30160 ) ( 71720 600000 ) ;
+END SPECIALNETS
+"""
+
+
+def test_read_grid():
+    grid = power.read_grid(LAYOUT.format(height=630000, width=4000))
+    assert grid == (315, {"VDD": [32.56, 186.16], "VSS": [35.86]}, {"Metal1": 0.6, "Metal4": 1.6}, 3)
+    with pytest.raises(ValueError, match="Metal5"):
+        power.read_grid(LAYOUT.format(height=630000, width=4000).replace("Metal4 4000", "Metal5 4000"))
+
+
+@pytest.mark.parametrize("height", [100, 299.9, 300.1, 781, 2662.71])
+def test_block_is_fed_as_far_apart_as_allowed(height):
+    points = power.feeds(power.Grid(height, {"VDD": [10, 160], "VSS": [15]}, {}, 3), "VDD")
+    assert {x for x, _ in points} == {10, 160}
+    places = [y for x, y in points if x == 10]
+    # From the lower edge to the first, half way from each to the next, and from the last to the upper edge
+    reach = [places[0], *((b - a) / 2 for a, b in zip(places, places[1:])), height - places[-1]]
+    assert max(reach) <= power.REACH
+    # One point fewer would not be enough
+    assert len(places) == 1 or height / (len(places) - 1) > 2 * power.REACH
+
+
+def test_currents_are_compared_with_the_limits():
+    grid = power.Grid(315, {}, {"Metal1": 0.6, "Metal4": 1.6}, 3)
+
+    def piece(lower, upper, current):
+        return {"Node0 Layer": lower, "Node1 Layer": upper, "Current": current}
+
+    shares = power.loads(grid, [
+        piece("Metal1", "Metal1", "1.000e-05"), piece("Metal1", "Metal1", "-2.010e-04"), piece("Metal1", "Metal2", "5.400e-05"),
+        piece("Metal2", "Metal2", "9.000e-01"), piece("Metal4", "Metal4", "1.072e-03"),
+    ])
+    # The foundry allows 0.402 mA in the rails, 1.072 mA in the straps and 0.54 mA in the vias.
+    assert shares == pytest.approx({"Metal1": 0.55, "Metal4": 1.1, "vias": 0.11})
 
 
 def switching(path):

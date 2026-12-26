@@ -101,6 +101,13 @@ iverilog -g2005 -DFUNCTIONAL -o test/netlist_tb test/fft64_tb.v runs/local/final
 vvp test/netlist_tb
 ```
 
+To include the delays, run this project's own check. It puts the delays of all cells and wires from LibreLane's results into the netlist and runs the testbench in the slowest and the fastest corner. It also reports data that reaches a register too late or too soon. For 64 points it takes about a minute:
+
+```
+PDK_ROOT=<folder with gf180mcuD> FFT_FOLDER=build/fft64 FFT_NETLIST=build/fft64/runs/local/final/nl/fft64.nl.v \
+  python3 -m pytest tests/test_delays.py -k finished
+```
+
 ## Example
 
 [examples/fft_autoflush.v](../examples/fft_autoflush.v) follows all of these rules. It wraps a 64-point FFT and has the same ports, plus one that says which frequency each result belongs to. When the sender pauses after a frame, it flushes the FFT in the second way, so the last results come out by themselves. It also takes its reset from a pin.
@@ -158,7 +165,7 @@ Delay lines of 16 samples or more are made of latches. A flip-flop holds two lat
 Two things in the folder belong to them, and your own flow needs both:
 
 - `clock_gate.v` builds their clock gates from the foundry's cell. Synthesis makes such gates for flip-flops, but not for latches.
-- The last lines of `fft64.sdc` say how long data may take to reach a latch. The latches are open while the clock is high, but none takes its data from one that opens in the same cycle. Timing analysis can't know that. Without those lines it follows a sample through several latches at once, and reports errors that aren't there.
+- The last lines of `fft64.sdc` say how long data may take to reach a latch. The latches are open while the clock is high, but none takes its data from one that opens in the same cycle. Timing analysis can't know that. Without those lines it follows a sample through several latches at once, and reports errors that aren't there. The [simulation with delays](#simulate-the-fft) needs no such rule. The finished layouts pass it with a clock that is high for only 40% of its period.
 
 `--latches off` uses flip-flops everywhere. Choose it for an FPGA, or if your tools can't handle latches.
 
@@ -203,6 +210,8 @@ This estimates the power of the finished layout for a typical chip at 5 V and 25
 
 Without samples, nearly all registers have their clock stopped, so an FFT takes little power while it waits.
 
+The script also checks the block's own power wires. A steady current slowly wears a wire out, so the foundry limits how much each one may carry. The script finds the largest current in the straps, rails and vias while the FFT is busy, and fails if one is over the limit at 125 °C. This assumes that the chip brings power across the block, as [described below](#as-a-finished-block-in-a-chip).
+
 ### Together with your logic
 
 The [example chip](../examples/chip/README.md) does this. Its core is one layout with an FFT, the logic for the pins and a self-test. Start from a copy of `config.yaml`, `fft64.sdc`, `synthesis.abc` and `clock_gate.v`. Set `DESIGN_NAME` to your top module, add your files to `VERILOG_FILES`, and check `CLOCK_PORT` and `CLOCK_PERIOD`. The other settings were tuned for an FFT alone, so they may not suit your design. With SRAM, also put the FFT's instance name in front of each name under `instances`, as in `u_fft.u_stage0.u_delay`.
@@ -234,10 +243,12 @@ The [example chip](../examples/chip/README.md#with-a-finished-fft) can take the 
 
    Move the block by multiples of 0.56 µm, so that its pins stay on the routing tracks.
 
-2. **Give LibreLane both the timing models and the netlist.** Timing repair uses `lib`, and the last check uses `nl` and `spef`. Without them, LibreLane treats the block as a black box and checks no path to or from it.
+2. **Bring power across the whole block, not only to its ends.** The block's straps on Metal4 are thin and need help from straps on Metal5 above them. No part of the block may be farther than 75 µm from a Metal5 strap for VDD, and none farther than that from one for VSS. Straps for each of them every 75 µm, as in wafer.space's template, always do. With power at its two ends only, the straps of a 64-point FFT would carry about four times the foundry's limit at 125 °C.
 
-3. **Ask for more hold margin than usual.** The timing models are a little off. In the example chip, the last check found up to 0.3 ns less slack than the repair had aimed for. So the chip asks for 0.4 ns (`PL_RESIZER_HOLD_SLACK_MARGIN` and `GRT_RESIZER_HOLD_SLACK_MARGIN`).
+3. **Give LibreLane both the timing models and the netlist.** Timing repair uses `lib`, and the last check uses `nl` and `spef`. Without them, LibreLane treats the block as a black box and checks no path to or from it.
 
-4. **Hide the block's own clock delay if your outputs are late.** The timing models say how late the FFT's registers get the clock, up to 7 ns. LibreLane then holds back the clock of all other registers by about as much, and those in front of the output pins lose that time. The example chip sets this delay to zero in its copy of the models. [`create.py`](../examples/chip/create.py) shows how. The last check uses the netlist, so it still sees the real delay.
+4. **Ask for more hold margin than usual.** The timing models are a little off. In the example chip, the last check found up to 0.3 ns less slack than the repair had aimed for. So the chip asks for 0.4 ns (`PL_RESIZER_HOLD_SLACK_MARGIN` and `GRT_RESIZER_HOLD_SLACK_MARGIN`).
 
-5. **Keep the FFT's signals inside the chip.** At 16 bits it has 71 of them, more than wafer.space's template has pads for. The example chip sends every sample in two halves instead.
+5. **Hide the block's own clock delay if your outputs are late.** The timing models say how late the FFT's registers get the clock, up to 7 ns. LibreLane then holds back the clock of all other registers by about as much, and those in front of the output pins lose that time. The example chip sets this delay to zero in its copy of the models. [`create.py`](../examples/chip/create.py) shows how. The last check uses the netlist, so it still sees the real delay.
+
+6. **Keep the FFT's signals inside the chip.** At 16 bits it has 71 of them, more than wafer.space's template has pads for. The example chip sends every sample in two halves instead.

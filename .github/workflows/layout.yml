@@ -68,7 +68,8 @@ jobs:
           export PDK_ROOT=$(ls -d "$PDK_ROOT"/ciel/gf180mcu/versions/*)
           netlist=$(ls "$FOLDER"/runs/ci/final/nl/*.nl.v)
           if [ -n "$OPTIONS" ]; then
-            FFT_FOLDER=$FOLDER FFT_NETLIST=$netlist python3 -m pytest tests/test_netlist.py -k finished
+            FFT_FOLDER=$FOLDER FFT_NETLIST=$netlist python3 -m pytest -n auto --durations 0 \
+              tests/test_netlist.py tests/test_delays.py -k finished
           else
             GL_NETLIST=$netlist python3 -m pytest tests/test_multiplier.py -k gate_level
           fi
