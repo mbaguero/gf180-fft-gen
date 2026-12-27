@@ -20,7 +20,12 @@ from gf180fft.generate import latency, plan_stages
 from model.fft import Config
 
 # How a design differs from the default one, by the end of its name.
-VARIANTS = {"": "", "-natural": ", natural order", "-24bit": ", 24 bits", "-sram": ", SRAM"}
+VARIANTS = {
+    "": "", "-natural": ", natural order", "-24bit": ", 24 bits", "-sram": ", SRAM", "-natural-sram": ", natural order, SRAM",
+}
+
+# The layouts of 64 points by their word length. The tables leave out those that VARIANTS doesn't have.
+WORD_LENGTHS = {8: "fft64-8bit", 12: "fft64-12bit", 16: "fft64", 20: "fft64-20bit", 24: "fft64-24bit"}
 
 
 def markdown(header, rows):
@@ -29,11 +34,12 @@ def markdown(header, rows):
 
 
 def fft_layouts():
-    """Return {(points, variant): results} of the finished layouts."""
+    """Return {(points, variant): results} of the finished layouts in the tables."""
     layouts = {}
     for path in (HERE / "data").glob("fft*.json"):
         points, end = re.fullmatch(r"fft(\d+)(.*)", path.stem).groups()
-        layouts[int(points), VARIANTS[end]] = json.loads(path.read_text())
+        if end in VARIANTS or path.stem not in WORD_LENGTHS.values():
+            layouts[int(points), VARIANTS[end]] = json.loads(path.read_text())
     return dict(sorted(layouts.items()))
 
 

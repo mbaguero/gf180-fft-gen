@@ -222,15 +222,19 @@ The project's own layouts run at 40 MHz. These clocks gave a clean layout too, w
 
 | Points | Clock | Slack | Block | Power, busy | Also tried |
 | --- | --- | --- | --- | --- | --- |
-| 16 | 60 MHz | 1.91 ns | 0.48 mm² | 187 mW | |
-| 32 | 60 MHz | 1.46 ns | 0.84 mm² | 303 mW | |
-| 64 | 60 MHz | 1.04 ns | 1.00 mm² | 359 mW | 70 MHz misses by 0.32 ns |
-| 64, natural order | 60 MHz | 0.71 ns | 1.20 mm² | 429 mW | |
-| 128 | 60 MHz | 1.02 ns | 1.49 mm² | 473 mW | |
-| 256 | 55 MHz | 1.14 ns | 1.93 mm² | 493 mW | 60 MHz has signals that change too slowly |
-| 512 | 50 MHz | 1.31 ns | 2.91 mm² | 566 mW | 55 MHz has no slack left, 60 MHz misses by 1.48 ns |
-| 1024 | 50 MHz | 1.14 ns | 4.21 mm² | 635 mW | 55 MHz misses by 0.40 ns |
-| 1024, SRAM | 50 MHz | 1.53 ns | 4.71 mm² | 965 mW | 55 MHz misses by 0.15 ns |
+| 16 | 60 MHz | 1.81 ns | 0.48 mm² | 191 mW | |
+| 32 | 60 MHz | 1.37 ns | 0.84 mm² | 306 mW | |
+| 64 | 60 MHz | 0.29 ns | 1.00 mm² | 362 mW | 70 MHz misses by 0.32 ns |
+| 64, inverse | 60 MHz | 1.53 ns | 1.01 mm² | 363 mW | |
+| 64, natural order | 55 MHz | 1.91 ns | 1.20 mm² | 388 mW | 60 MHz has signals that change too slowly |
+| 64, words of 8 bits | 60 MHz | 1.88 ns | 0.43 mm² | 155 mW | |
+| 64, words of 12 bits | 60 MHz | 1.69 ns | 0.69 mm² | 241 mW | |
+| 64, words of 20 bits | 50 MHz | 1.86 ns | 1.35 mm² | 394 mW | 55 MHz has 0.32 ns left |
+| 128 | 55 MHz | 1.73 ns | 1.49 mm² | 430 mW | 60 MHz has signals that change too slowly |
+| 256 | 50 MHz | 1.76 ns | 1.92 mm² | 446 mW | 55 MHz has signals that change too slowly |
+| 512 | 50 MHz | 1.37 ns | 2.91 mm² | 569 mW | 55 MHz has no slack left, 60 MHz misses by 1.48 ns |
+| 1024 | 50 MHz | 0.46 ns | 4.21 mm² | 636 mW | 55 MHz misses by 0.40 ns |
+| 1024, SRAM | 50 MHz | 1.10 ns | 4.71 mm² | 974 mW | 55 MHz misses by 0.15 ns |
 
 Slack is what the slowest path has left in the slowest of the nine corners. It changes by up to 1 ns between two similar layouts, because small differences lead the tools to other gates and wires. So if yours misses its clock by a few tenths of a nanosecond, a slightly different clock may already do.
 
