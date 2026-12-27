@@ -228,13 +228,13 @@ The project's own layouts run at 40 MHz. These clocks gave a clean layout too, w
 | 64, natural order | 60 MHz | 0.71 ns | 1.20 mm² | 429 mW | |
 | 128 | 60 MHz | 1.02 ns | 1.49 mm² | 473 mW | |
 | 256 | 55 MHz | 1.14 ns | 1.93 mm² | 493 mW | 60 MHz has signals that change too slowly |
-| 512 | 50 MHz | 0.52 ns | 2.78 mm² | 558 mW | 55 MHz has no slack left, 60 MHz misses by 1.48 ns |
-| 1024 | 50 MHz | 1.14 ns | 4.21 mm² | 635 mW | |
-| 1024, SRAM | 50 MHz | 1.53 ns | 4.71 mm² | 965 mW | |
+| 512 | 50 MHz | 1.31 ns | 2.91 mm² | 566 mW | 55 MHz has no slack left, 60 MHz misses by 1.48 ns |
+| 1024 | 50 MHz | 1.14 ns | 4.21 mm² | 635 mW | 55 MHz misses by 0.40 ns |
+| 1024, SRAM | 50 MHz | 1.53 ns | 4.71 mm² | 965 mW | 55 MHz misses by 0.15 ns |
 
-Slack is what the slowest path has left in the slowest of the nine corners. It changes by up to 2 ns between two similar layouts, because small differences lead the tools to other gates and wires. So if yours misses its clock by a few tenths of a nanosecond, a slightly different clock may already do.
+Slack is what the slowest path has left in the slowest of the nine corners. It changes by up to 1 ns between two similar layouts, because small differences lead the tools to other gates and wires. So if yours misses its clock by a few tenths of a nanosecond, a slightly different clock may already do.
 
-Above 50 MHz, the generator chooses faster logic, which makes a block 5 to 9% larger. It also does so above 35 MHz if a sample and a factor have more than 40 bits together. A faster clock takes more power. The project repeats only the 64-point layout at 60 MHz, once a month, so check your own.
+Above 40 MHz, the generator chooses faster logic, which makes a block 5 to 9% larger. At 1024 points it does so only above 50 MHz, because the slowest paths there are long wires. If a sample and a factor have more than 40 bits together, it does so above 35 MHz at every size. A faster clock takes more power. The project repeats only the 64-point layout at 60 MHz, once a month, so check your own.
 
 ### What comes out
 

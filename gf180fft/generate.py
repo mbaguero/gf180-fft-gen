@@ -304,8 +304,10 @@ MAP = "amap -m -Q 0.1 -F 20 -A 20 -C 5000"
 
 def needs_fast_logic(config, clock_mhz):
     """Return whether the smallest logic would be too slow for this design, or leave it little slack."""
-    wide = config.width + config.twiddle_width > 40
-    return clock_mhz > (35 if wide else 40)
+    if config.width + config.twiddle_width > 40:
+        return clock_mhz > 35
+    # At 1024 points, the slowest paths are long wires. Faster logic takes more area, so it makes them longer.
+    return clock_mhz > (40 if config.points < 1024 else 50)
 
 
 def synthesis_script(clock_mhz, fast):

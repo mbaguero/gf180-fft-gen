@@ -7,8 +7,9 @@ from model.fft import Config
 
 @pytest.mark.parametrize("config,clock_mhz,fast", [
     (Config(16), 40, False),
-    (Config(16), 50, False),
-    (Config(16), 55, True),
+    (Config(16), 45, True),
+    (Config(1024), 50, False),
+    (Config(1024), 55, True),
     (Config(16, width=24, twiddle_width=16), 40, False),
     (Config(16, width=24, twiddle_width=24), 40, True),
     (Config(16, width=24, twiddle_width=24), 30, False),
