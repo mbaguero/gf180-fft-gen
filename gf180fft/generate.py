@@ -256,17 +256,25 @@ module {name} (
     end
 
 {chr(10).join(body)}
+    // `starts` is high if `count` is 0. It has a register of its own, because
+    // o_first may have to cross the whole block.
     reg [{bits - 1}:0] count;
+    reg starts;
     always @(posedge clk) begin
-        if (rst) count <= {bits}'d0;
-        else if (o_valid & o_ready) count <= count + {bits}'d1;
+        if (rst) begin
+            count <= {bits}'d0;
+            starts <= 1'b1;
+        end else if (o_valid & o_ready) begin
+            count <= count + {bits}'d1;
+            starts <= &count;
+        end
     end
 
     assign o_valid = valid[{last}];
     assign ready[{last}] = o_ready;
     assign o_{first} = re[{last}];
     assign o_{second} = im[{last}];
-    assign o_first = o_valid & (count == {bits}'d0);
+    assign o_first = o_valid & starts;
 
 endmodule
 

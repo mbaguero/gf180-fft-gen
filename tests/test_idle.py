@@ -36,7 +36,7 @@ SEEDED_BUGS = [
     ("sum", "gf180fft_rotator", "if (sum_ready & (&product_valid))", "if (sum_ready)"),
     ("result", "gf180fft_rotator", "if (clamp_ready & sum_valid)", "if (clamp_ready)"),
     ("latches", "gf180fft_latch_delay", ".i_en (en & turn[lane])", ".i_en (turn[lane])"),
-    ("latches_input", "gf180fft_latch_delay", "if (en) first", "first"),
+    ("latches_input", "gf180fft_latch_delay", "if (copy_en) latest", "latest"),
 ]
 
 

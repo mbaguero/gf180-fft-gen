@@ -49,17 +49,33 @@ module gf180fft_latch_delay #(
 
     reg  [LANES-1:0] turn; // one bit is high, for the lane that takes the next word
     wire [LANES-1:0] open;
-    reg  [WIDTH-1:0] first;
 
     always @(posedge clk) begin
         if (rst)     turn <= {{(LANES - 1){1'b0}}, 1'b1};
         else if (en) turn <= {turn[LANES-2:0], turn[LANES-1]};
     end
 
-    always @(posedge clk) if (en) first <= i_data;
+    // The latest word goes to every lane. In a long line, the lanes lie so far
+    // apart that one register would need many buffers to reach them all. So
+    // neighboring lanes share a copy of it. Each copy has an enable of its own,
+    // and with it a clock gate, or synthesis would merge them again.
+    localparam COPIES = DEPTH > 256 ? 4 : 1;
+    wire [WIDTH*COPIES-1:0] first;
 
-    genvar lane, stage;
+    genvar copy, lane, stage;
     generate
+        for (copy = 0; copy < COPIES; copy = copy + 1) begin : g_copy
+            wire             copy_en;
+            reg  [WIDTH-1:0] latest;
+            if (COPIES == 1) begin : g_only
+                assign copy_en = en;
+            end else begin : g_part
+                gf180fft_enable u_enable (.i_en(en), .o_en(copy_en));
+            end
+            always @(posedge clk) if (copy_en) latest <= i_data;
+            assign first[WIDTH*copy +: WIDTH] = latest;
+        end
+
         for (lane = 0; lane < LANES; lane = lane + 1) begin : g_lane
             gf180fft_clock_gate u_gate (
                 .clk  (clk),
@@ -71,7 +87,7 @@ module gf180fft_latch_delay #(
                 wire [WIDTH-1:0] source;
                 reg  [WIDTH-1:0] word;
                 if (stage == 0) begin : g_first
-                    assign source = first;
+                    assign source = first[WIDTH*(lane*COPIES/LANES) +: WIDTH];
                 end else begin : g_later
                     assign source = g_stage[stage-1].word;
                 end
