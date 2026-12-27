@@ -304,8 +304,10 @@ MAP = "amap -m -Q 0.1 -F 20 -A 20 -C 5000"
 
 def needs_fast_logic(config, clock_mhz):
     """Return whether the smallest logic would be too slow for this design, or leave it little slack."""
-    wide = config.width + config.twiddle_width > 40
-    return clock_mhz > (35 if wide else 50)
+    if config.width + config.twiddle_width > 40:
+        return clock_mhz > 35
+    # At 1024 points, the slowest paths are long wires. Faster logic takes more area, so it makes them longer.
+    return clock_mhz > (40 if config.points < 1024 else 50)
 
 
 def synthesis_script(clock_mhz, fast):
@@ -361,8 +363,12 @@ FP_ASPECT_RATIO: {ASPECT_RATIO} # like a quarter-size wafer.space slot"""
 # With only 40% of its tracks to plan with, it uses Metal4 too. A layer with a 0
 # here gets LibreLane's default, 70% of its tracks.
 GRT_LAYER_ADJUSTMENTS: [0, 0.6, 0, 0, 0] # Metal1 to Metal5"""
+    places, width, height = floorplan(config, lines, macros, fast)
+    # In a tree for fewer than 30 clusters, OpenROAD stops after one level. Its
+    # buffers are then too weak for the long wires of a large block. Smaller
+    # clusters give more of them, but take more area.
+    cluster_diameter = 200 if width * height > 4.5e6 else 260
     if macros:
-        places, width, height = floorplan(config, lines, macros, fast)
         size = f"""\
 # The macros have fixed places, so the layout has a fixed size.
 FP_SIZING: absolute
@@ -473,7 +479,7 @@ CTS_MAX_CAP: 0.4
 CTS_DISTANCE_BETWEEN_BUFFERS: 400
 CTS_CLK_MAX_WIRE_LENGTH: 0 # the limit adds ordinary buffers, which are too weak
 CTS_SINK_CLUSTERING_SIZE: 30
-CTS_SINK_CLUSTERING_MAX_DIAMETER: 260
+CTS_SINK_CLUSTERING_MAX_DIAMETER: {cluster_diameter} # um
 # Smaller leaf buffers load the nets above them less. OpenROAD would also make
 # their clusters smaller, but not with this derating.
 CTS_CLK_BUFFERS:
@@ -512,8 +518,8 @@ LAYERS_RC:
 # The final wires can take most of a nanosecond of the setup slack away.
 PL_RESIZER_SETUP_SLACK_MARGIN: {setup_margin}
 GRT_RESIZER_SETUP_SLACK_MARGIN: {setup_margin}
-PL_RESIZER_HOLD_SLACK_MARGIN: 0.15
-GRT_RESIZER_HOLD_SLACK_MARGIN: 0.15
+PL_RESIZER_HOLD_SLACK_MARGIN: 0.2
+GRT_RESIZER_HOLD_SLACK_MARGIN: 0.2
 
 # The first routes of larger FFTs don't quite fit, but the final ones do.
 GRT_ALLOW_CONGESTION: true

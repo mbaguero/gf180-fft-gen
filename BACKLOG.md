@@ -4,8 +4,9 @@ The builder agent takes the first item under "Ready". Reorder the list to change
 
 ## Ready
 
-1. **Find out why slack varies so much.** At 128 points, 48 MHz has 1.94 ns to spare and 50 MHz misses by 0.12 ns. Find what the tools do differently, and a setting that makes the result steadier. Done when neighboring clocks give slacks within 1 ns of what the period explains.
-2. **Try the router settings of the SRAM layouts for every FFT.** There, planning with 90% of the tracks on Metal3 and Metal4 instead of 70% made wires shorter. Done when the layouts of 64, 256 and 1024 points show whether it helps without SRAM too, and the generator uses the better setting.
+1. **Fix the antenna errors that keep coming back.** Now and then, one long Metal2 wire on a small gate breaks the antenna rule, and every repair round puts its diode where it doesn't help. Done when a layout that is stuck this way becomes clean without changing its placement.
+2. **Shorten the way into the longest delay lines.** At 1024 points and 50 MHz, the slowest path has no logic at all. It is the wire from the first register of the 512-sample line to its latches, through nine buffers. Done when 1024 points have at least 1 ns to spare at 50 MHz in the default order, and no block grows by more than 1%.
+3. **List a fastest clock for every option.** The guide has none for the inverse transform, for 1024 points in natural order, or for words of 8, 12 and 20 bits. Done when its table has a clean layout for each.
 
 ## Later, needs the owner first
 
@@ -13,3 +14,5 @@ The builder agent takes the first item under "Ready". Reorder the list to change
 - Rotate by multiples of 45° without a full multiplier (radix-2³). That saves about a tenth of the area, but changes the last bits of the results.
 - Leave out registers that a 40 MHz clock doesn't need. That saves about 5% at 64 points, but leaves less slack.
 - Add a mode with one butterfly and one memory, for slow signals. It takes far less area and many more clocks.
+- Generate FFTs of 2048 and 4096 points. There, SRAM should take less area than latches.
+- Run the FFT on an FPGA board with a test that checks itself. The plan has it as an optional milestone.

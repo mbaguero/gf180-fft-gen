@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Estimate the power of a finished FFT layout, and check that its power wires can carry the current.
+"""Estimate the power of a finished FFT layout, and check that its power wires are strong enough.
 
     python3 scripts/power.py FINAL
 
@@ -18,6 +18,9 @@ it. OpenROAD finds the current in each wire and via of the block's power grid
 while the FFT is busy. This assumes a chip with power straps on Metal5 across the
 block, and no part of the block farther than REACH from them. It tries several
 places for these straps.
+
+The same runs give the voltage that the wires cost. The current is the average over
+many clocks. It is much higher right after each clock edge, which this can't show.
 """
 
 import argparse
@@ -50,6 +53,7 @@ REACH = 75  # um along a strap on Metal4, to the nearest one of the same supply 
 WIRE_LIMIT = 0.67  # mA for each um of width, on Metal1 to Metal4
 CUT_LIMIT = 0.18  # mA for each cut of a via
 HIGHEST_SUPPLY = 1.1  # 5.5 V drives that much more current than 5 V
+LARGEST_DROP = 0.01  # of the supply. The slowest corner allows for 10% in all, and most of it is for the chip around the block
 WORKERS = 3  # copies of OpenROAD at the same time. Each takes up to 3 GB
 NEAR = 6  # um, more than a cut can be away from the piece of a via that has it in OpenROAD's report
 
@@ -94,6 +98,11 @@ def read_report(text):
         raise ValueError(f"OpenROAD found records for {recorded} pins and none for {missing}")
     [total] = re.findall(r"^Total(?:\s+[\d.e+-]+){3}\s+([\d.e+-]+)", text, re.M)
     return float(total) * 1000
+
+
+def read_drops(text):
+    """Return the largest voltage drop in V from each of OpenROAD's analyses of the power grid."""
+    return [float(drop) for drop in re.findall(r"^Worstcase IR drop *: *([\d.e+-]+) V", text, re.M)]
 
 
 class Grid(NamedTuple):
@@ -215,9 +224,10 @@ def in_container(folders):
 
 
 def estimate(final, folder, summary, openroad=None):
-    """Return ({"busy": mW, "idle": mW}, {part of the power grid: share of its limit}) for a finished layout.
+    """Return ({"busy": mW, "idle": mW}, {part of the power grid: share of its limit}, V) for a finished layout.
 
-    The shares are the largest ones for all places of the chip's straps that this
+    The last one is the voltage that a cell loses on both supplies together. It and
+    the shares are the largest ones for all places of the chip's straps that this
     tries. `folder` is the one that the generator wrote.
     """
     top = summary["module"]
@@ -235,9 +245,14 @@ def estimate(final, folder, summary, openroad=None):
         record([cell_models(work), netlist, *folder.glob("stubs/*.v")], summary, work)
 
         def analyze(state, name, firsts):
-            """Let OpenROAD find the power, and the currents for chips whose straps start at each of `firsts`."""
+            """Let OpenROAD find the power, and the currents for chips whose straps start at each of `firsts`.
+
+            Return the power, and {first: the largest voltage drops of both supplies together}.
+            """
             analysis = [f"set_pdnsim_net_voltage -net {supply} -voltage {volts}" for supply, volts in SUPPLIES.items()]
-            for (supply, volts), first in itertools.product(SUPPLIES.items(), firsts):
+            cases = list(itertools.product(SUPPLIES, firsts))
+            for supply, first in cases:
+                volts = SUPPLIES[supply]
                 files = f"{work}/{supply}_{first}"
                 points = "".join(f"{x:.3f},{y:.3f},1.0,{volts}\n" for x, y in feeds(grid, supply, first))
                 Path(f"{files}.feeds").write_text(points)
@@ -257,29 +272,35 @@ def estimate(final, folder, summary, openroad=None):
             result = subprocess.run(command, stdout=subprocess.PIPE, text=True)
             print(result.stdout, file=sys.stderr)
             result.check_returncode()
-            return read_report(result.stdout)
+            drops = collections.Counter()
+            for (_, first), drop in zip(cases, read_drops(result.stdout), strict=True):
+                drops[first] += drop
+            return read_report(result.stdout), drops
 
         # An SRAM macro takes most of its current at a few places. So the largest
         # current depends more on where the chip's straps cross it.
         firsts = range(0, 2 * REACH, 10 if len(libraries) > 1 else 30)
-        power = {"idle": analyze("idle", "idle", [])}
+        power = {"idle": analyze("idle", "idle", [])[0]}
         with ThreadPoolExecutor(WORKERS) as pool:
             runs = [pool.submit(analyze, "busy", f"busy{n}", firsts[n::WORKERS]) for n in range(WORKERS)]
-            [power["busy"]] = {run.result() for run in runs}
+            [power["busy"]] = {run.result()[0] for run in runs}
+            drop = max(max(run.result()[1].values()) for run in runs)
         shares = collections.Counter()
         for first in firsts:
             reports = {supply: (work / f"{supply}_{first}.csv").read_text().splitlines() for supply in SUPPLIES}
             shares |= loads(grid, {supply: list(csv.DictReader(lines)) for supply, lines in reports.items()})
-    return power, shares
+    return power, shares, drop
 
 
 def main(final, openroad=None):
     final = final.resolve()
     folder = final.parents[2]
     summary = json.loads((folder / "summary.json").read_text())
-    power, shares = estimate(final, folder, summary, openroad)
+    power, shares, drop = estimate(final, folder, summary, openroad)
     energy = power["busy"] * summary["points"] / summary["clock_mhz"]
     results = {"busy_mw": round(power["busy"], 1), "idle_mw": round(power["idle"], 1), "frame_nj": round(energy)}
+    allowed = LARGEST_DROP * SUPPLIES["VDD"]
+    strong = max(shares.values()) <= 1 and drop <= allowed
     (final / "power.json").write_text(json.dumps(results) + "\n")
     print(f"""
 | Estimated power at {summary["clock_mhz"]:g} MHz and 5 V | |
@@ -294,8 +315,10 @@ def main(final, openroad=None):
 | Rails on Metal1 | {shares["Metal1"]:.0%} |
 | Vias | {shares["vias"]:.0%} |
 
-The power grid is {"too weak." if max(shares.values()) > 1 else "strong enough."}""")
-    return 1 if max(shares.values()) > 1 else 0
+A cell loses at most {1000 * drop:.1f} mV in the power grid, and {1000 * allowed:.0f} mV are allowed.
+
+The power grid is {"strong enough." if strong else "too weak."}""")
+    return 0 if strong else 1
 
 
 if __name__ == "__main__":
