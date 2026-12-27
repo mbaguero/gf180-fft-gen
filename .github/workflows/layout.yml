@@ -30,7 +30,7 @@ jobs:
       matrix:
         design: ${{ fromJSON(inputs.designs) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.minutes }}
+    timeout-minutes: ${{ fromJSON(inputs.minutes) }} # by hand, the number arrives as text
     env:
       PDK_ROOT: ${{ github.workspace }}/.pdk
       OPTIONS: ${{ matrix.design.options }}
@@ -92,7 +92,7 @@ jobs:
       matrix:
         design: ${{ fromJSON(inputs.designs) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.minutes }}
+    timeout-minutes: ${{ fromJSON(inputs.minutes) }} # by hand, the number arrives as text
     env:
       PDK_ROOT: ${{ github.workspace }}/.pdk
       OPTIONS: ${{ matrix.design.options }}
