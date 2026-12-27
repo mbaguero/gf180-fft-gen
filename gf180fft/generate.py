@@ -351,6 +351,19 @@ stime -p
 """
 
 
+# The repair of hold times normally leaves a path alone if its setup slack would drop
+# below the margin. A slower clock cures a missed setup time, but not a hold time.
+HOLD_FIRST = """\
+PL_RESIZER_ALLOW_SETUP_VIOS: true
+GRT_RESIZER_ALLOW_SETUP_VIOS: true
+"""
+
+
+# Above 40 MHz, timing repair enlarges many gates after the last repair of slow
+# signals. These three are too weak for the larger gates behind them.
+WEAK_GATES = "".join(f"- gf180mcu_fd_sc_mcu7t5v0__{gate}\n" for gate in ("aoi21_1", "oai21_1", "oai31_2"))
+
+
 def layout_config(config, clock_mhz, modules, lines, macros, latches, fast):
     name = module_name(config)
     size = f"""\
@@ -468,6 +481,7 @@ EXTRA_EXCLUDED_CELLS:
 - gf180mcu_fd_sc_mcu7t5v0__aoi211_1
 - gf180mcu_fd_sc_mcu7t5v0__nor4_1
 - gf180mcu_fd_sc_mcu7t5v0__nor3_1
+{WEAK_GATES if fast and clock_mhz > 40 else ""}\
 
 # Clock buffers may drive larger loads than other cells, as {name}.sdc says. So
 # the tree needs few of them, and the clock arrives sooner. Behind a clock gate,
@@ -520,6 +534,7 @@ PL_RESIZER_SETUP_SLACK_MARGIN: {setup_margin}
 GRT_RESIZER_SETUP_SLACK_MARGIN: {setup_margin}
 PL_RESIZER_HOLD_SLACK_MARGIN: 0.2
 GRT_RESIZER_HOLD_SLACK_MARGIN: 0.2
+{HOLD_FIRST if clock_mhz > 40 else ""}\
 
 # The first routes of larger FFTs don't quite fit, but the final ones do.
 GRT_ALLOW_CONGESTION: true
