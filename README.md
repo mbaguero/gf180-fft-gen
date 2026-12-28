@@ -2,7 +2,7 @@
 
 A generator for streaming FFTs on GlobalFoundries' open 180 nm process, GF180MCU.
 
-It writes synthesizable Verilog for forward and inverse transforms from 16 to 1024 points, taking one complex sample per clock. Generated designs match a bit-exact reference model in simulation. These FFTs have clean layouts at 40 MHz with the foundry's 5 V cells. They work with 16 bits unless the table says otherwise:
+It writes synthesizable Verilog for forward and inverse transforms from 16 to 1024 points, taking one complex sample per clock. Version 1.0.0 is [released](#finished-layouts-to-download), with the finished layouts. Generated designs match a bit-exact reference model in simulation. These FFTs have clean layouts at 40 MHz with the foundry's 5 V cells. They work with 16 bits unless the table says otherwise:
 
 <!-- table: layouts -->
 | Points | Block (mm²) | Size (mm) | Setup slack (ns) | Hold slack (ns) |
@@ -31,14 +31,14 @@ Clean means that a layout passed every [check](#how-designs-are-checked). Slack 
 
 ## Generate an FFT
 
-You need Python 3.11 or newer. The generator has no other dependencies.
+You need Python 3.11 or newer. The generator has no other dependencies. This installs [version 1.0.0](https://github.com/mbaguero/gf180-fft-gen/releases/tag/v1.0.0) and generates a 64-point FFT:
 
 ```
-pip install git+https://github.com/mbaguero/gf180-fft-gen
+pip install https://github.com/mbaguero/gf180-fft-gen/releases/download/v1.0.0/gf180fft-1.0.0-py3-none-any.whl
 gf180fft --points 64 --width 16 --output build/fft64
 ```
 
-In a copy of this repository, `python3 -m gf180fft` does the same without installing anything.
+For the latest state of this repository, install `git+https://github.com/mbaguero/gf180-fft-gen` instead. In a copy of this repository, `python3 -m gf180fft` does the same without installing anything.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -346,6 +346,10 @@ Where the macros stand decides whether such a layout gets clean. They fill whole
 
 The macros also need more power straps, because each one takes most of its current at a few points. In the first clean layout, one strap carried 133% of the current that the foundry allows, if the chip's own straps crossed the block in an unlucky place. [#43](https://github.com/mbaguero/gf180-fft-gen/pull/43) doubled the number of straps, which brought the worst case down to 61%.
 
+### Finished layouts to download
+
+If one of the FFTs in the [table at the top](#gf180-fft-gen) suits you, you don't need to run the tools. [Release 1.0.0](https://github.com/mbaguero/gf180-fft-gen/releases/tag/v1.0.0) holds a `.zip` file for each of them, one for a 64-point FFT with flip-flops instead of latches, and one for the [example chip](#an-example-chip) with the FFT as logic. Each has the layout (GDS), the outline with its pins (LEF, only for the FFTs), the netlist, the timing models, the delays (SDF) and the measured results. [The integration guide](docs/integration.md#what-comes-out) says what each file is for. All of them passed the [checks](#how-designs-are-checked) on this page once more, in [one run](https://github.com/mbaguero/gf180-fft-gen/actions/runs/52120980903) on the released version.
+
 ### Build a layout
 
 You need Docker. LibreLane downloads the process files on the first run. This builds the multiplier:
@@ -388,7 +392,7 @@ While LibreLane lays out such a chip, it knows the block only from its timing mo
 | 4. Agents | Agents land three backlog items without fixes by the owner | 2026-12-24, [#10](https://github.com/mbaguero/gf180-fft-gen/pull/10), [#12](https://github.com/mbaguero/gf180-fft-gen/pull/12) and [#13](https://github.com/mbaguero/gf180-fft-gen/pull/13) |
 | 5. SRAM and larger sizes | An FFT with SRAM passes the same checks as the 64-point one | 2026-12-26, [#40](https://github.com/mbaguero/gf180-fft-gen/pull/40) and [#43](https://github.com/mbaguero/gf180-fft-gen/pull/43) |
 | 6. SDF annotation | Every finished netlist matches the model with [real delays](#how-designs-are-checked) in all nine corners, the example chip passes too, and releases hold the SDF files | 2026-12-26, [#45](https://github.com/mbaguero/gf180-fft-gen/pull/45) |
-| 7. First release | 16 to 1024 points, documentation, and a full chip that passes the precheck of [wafer.space](https://github.com/wafer-space/gf180mcu-project-template) | in progress |
+| 7. First release | 16 to 1024 points, documentation, and a full chip that passes the precheck of [wafer.space](https://github.com/wafer-space/gf180mcu-project-template) | 2026-12-27, [version 1.0.0](https://github.com/mbaguero/gf180-fft-gen/releases/tag/v1.0.0) |
 
 ## How changes merge
 
@@ -400,7 +404,7 @@ Each night, a longer run tests random sizes and widths, sends [long streams](#ho
 python3 scripts/nightly.py --seed 123 --count 42
 ```
 
-For a release, the owner starts the Release workflow by hand. It runs all of this on one commit and drafts a release with every finished layout, its SDF files, and the generator as a Python package.
+For a release, the owner starts the Release workflow by hand. It runs all of this on one commit and drafts a release with the finished layouts, their SDF files, and the generator as a Python package. The owner then publishes it.
 
 [BACKLOG.md](BACKLOG.md) lists what comes next, and `agents/` holds the instructions for the agents that work on it. One of them updates this page and its figures at each milestone.
 
