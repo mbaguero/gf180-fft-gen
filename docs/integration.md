@@ -147,7 +147,7 @@ python3 -m gf180fft.prove build/fft64 build/fft64/runs/local/final/nl/fft64.nl.v
   <folder with gf180mcuD>/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu7t5v0/lib/gf180mcu_fd_sc_mcu7t5v0__tt_025C_5v00.lib
 ```
 
-It takes about half a minute for 64 points, and up to 6 minutes for 1024. The last line says that both do the same, or the program names the registers and outputs that differ. It works with latches, clock gates and SRAM, where it checks everything that goes into the macros. All 13 FFTs of release 1.0.0 pass.
+It takes about half a minute for 64 points, and up to 6 minutes for 1024. The last line says that both do the same, or the program names the registers and outputs that differ. It works with latches, clock gates and SRAM, where it checks everything that goes into the macros. All 13 FFTs of release 1.0.0 pass, and so does the example chip.
 
 The proof relies on what the foundry's library says about each cell. It ignores time, so it doesn't replace the timing checks or the simulation with real delays.
 

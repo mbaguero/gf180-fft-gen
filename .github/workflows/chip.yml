@@ -81,6 +81,14 @@ jobs:
           export PDK_ROOT=$(ls -d "$PDK_ROOT"/ciel/gf180mcu/versions/*)
           CHIP_NETLIST="$RUN/final/nl/chip_top.nl.v ${{ inputs.block && 'build/chip/fft64/final/nl/fft64.nl.v' || '' }}" \
             python3 -m pytest -n auto --durations 0 tests/test_chip.py -k finished
+      - name: Prove that the finished netlist does the same as the Verilog
+        if: always()
+        run: |
+          set -o pipefail
+          python3 -m gf180fft.prove build/chip/librelane "$RUN/final/nl/chip_top.nl.v" \
+            "$PDK_ROOT"/ciel/gf180mcu/versions/*/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu7t5v0/lib/gf180mcu_fd_sc_mcu7t5v0__tt_025C_5v00.lib \
+            --blocks tests/chip_pads.v ${{ inputs.block && 'build/chip/fft64/final/vh/fft64.vh' || '' }} |
+            tee -a "$GITHUB_STEP_SUMMARY"
       - name: Run the precheck
         if: always()
         run: |

@@ -106,4 +106,14 @@ The first takes the folder that `create.py` wrote, without a finished FFT. The s
 
 If `ICARUS_13` names the folder that holds `iverilog` and `vvp` of version 13 or later, the second also runs the netlist with the [real delays](../../docs/integration.md#with-real-delays) of its pads, cells and wires, in the slowest and the fastest corner. The inputs then change as early and as late as [the pins allow](#stream-samples-through-the-pins), and the board reads the outputs 5 ns before each clock edge.
 
+A [proof](../../docs/integration.md#prove-the-netlist) that the finished netlist does the same as the Verilog takes about half a minute:
+
+```
+python3 -m gf180fft.prove build/chip/librelane build/chip/librelane/runs/local/final/nl/chip_top.nl.v \
+  <folder with gf180mcuD>/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu7t5v0/lib/gf180mcu_fd_sc_mcu7t5v0__tt_025C_5v00.lib \
+  --blocks tests/chip_pads.v
+```
+
+It covers everything between the pads. With a finished FFT, add `build/chip/fft64/final/vh/fft64.vh` at the end. Then the FFT's own netlist needs its own proof.
+
 The self-test was tried on a synthesized FFT with one stuck gate at a time. It caught 472 of 480 random faults. The other gates matter only for rare values, or not at all.

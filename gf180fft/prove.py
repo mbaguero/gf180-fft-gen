@@ -1,10 +1,11 @@
 """Prove that a finished netlist does the same as the Verilog it was made from.
 
-    python3 -m gf180fft.prove FOLDER NETLIST LIBRARY
+    python3 -m gf180fft.prove FOLDER NETLIST LIBRARY [--blocks FILE ...]
 
 FOLDER is what the generator wrote, NETLIST a netlist of the foundry's cells, such as
 `final/nl/fft64.nl.v` of a LibreLane run, and LIBRARY the cells' file for any corner,
-such as `gf180mcu_fd_sc_mcu7t5v0__tt_025C_5v00.lib` of the process files.
+such as `gf180mcu_fd_sc_mcu7t5v0__tt_025C_5v00.lib` of the process files. A whole chip
+also needs Verilog with the ports of its pads and other blocks.
 
 A simulation only covers the samples that it sends. This covers all of them. The state
 of a circuit is what its registers hold: flip-flops and the latches of delay lines. If
@@ -49,7 +50,7 @@ module {name} (input CLK, input E, input TE, output Q);
 endmodule
 """
 
-FLIP_FLOP, LATCH, GATE_LATCH = "$_DFF_P_", "$_DLATCH_P_", "$_DLATCH_N_"
+RISING, FALLING, LATCH, GATE_LATCH = "$_DFF_P_", "$_DFF_N_", "$_DLATCH_P_", "$_DLATCH_N_"
 
 # Yosys's logic gates: their inputs, what they compute for many states at a time, and their truth table.
 NOT = "$_NOT_"
@@ -95,9 +96,9 @@ class Values(dict):
 
 
 class Circuit:
-    """A design as simple gates, registers and SRAM macros."""
+    """A design as simple gates, registers and blocks, such as pads and SRAM macros."""
 
-    def __init__(self, path, clock="clk"):
+    def __init__(self, path, clock):
         modules = json.loads(path.read_text())["modules"].values()
         design = next(module for module in modules if module["attributes"].get("top"))
         self.names = collections.defaultdict(list)  # wire -> its names
@@ -107,49 +108,59 @@ class Circuit:
                 full = name if len(net["bits"]) == 1 else f"{name}[{bit}]"
                 self.wires[full] = wire
                 self.names[wire].append(full)
-        self.clock = design["ports"][clock]["bits"][0]
+        cell, _, pin = clock.partition("/")  # a port, or the pin of a pad
+        self.clock = (design["cells"][cell]["connections"][pin] if pin else design["ports"][clock]["bits"])[0]
         self.inputs, self.outputs = {}, {}  # wire -> name, name -> wire
         for port, value in design["ports"].items():
             for bit, wire in enumerate(value["bits"]):
                 if value["direction"] == "output":
                     self.outputs[f"{port}[{bit}]"] = wire
-                elif port != clock:
+                elif wire != self.clock:
                     self.inputs[wire] = f"{port}[{bit}]"
 
         self.gates, cells = {}, {}  # wire -> what drives it
-        macros = []
+        blocks = []
         for name, cell in design["cells"].items():
             kind, pins = cell["type"], cell["connections"]
             if kind in GATES:
                 self.gates[pins["Y"][0]] = (kind, [pins[pin][0] for pin in GATES[kind][0]])
-            elif kind == FLIP_FLOP:
+            elif kind in (RISING, FALLING):
                 cells[pins["Q"][0]] = (kind, pins["D"][0], pins["C"][0])
             elif kind in (LATCH, GATE_LATCH):
                 cells[pins["Q"][0]] = (kind, pins["D"][0], pins["E"][0])
-            elif "_sram__" in kind:
-                macros.append((name, pins))
-            else:
+            elif kind.startswith("$"):
                 raise SystemExit(f"{name} is a {kind}, which this can't handle.")
+            else:
+                blocks.append((name, pins, cell["port_directions"]))
 
-        self.registers = {
-            wire: Register(kind, data, self.enable(cells, clock)[0])
-            for wire, (kind, data, clock) in cells.items() if kind != GATE_LATCH
-        }
-        for wire, register in self.registers.items():
-            if register.kind == FLIP_FLOP:
-                self.registers[wire] = self.split_enable(wire, *register)
+        self.registers = {}
+        for wire, (kind, data, clock) in cells.items():
+            if kind == LATCH:
+                self.registers[wire] = Register(kind, data, self.enable(cells, clock)[0])
+            elif kind != GATE_LATCH:
+                source, inverted = self.behind_inverters(clock)
+                if source == self.clock:
+                    kind, enable = (FALLING if inverted ^ (kind == FALLING) else RISING), None
+                elif kind == RISING:
+                    enable, _ = self.enable(cells, clock)
+                else:
+                    raise SystemExit(f"{self.names[wire][0]} has a gated clock and takes its data at the falling edge.")
+                self.registers[wire] = self.split_enable(wire, kind, data, enable)
         self.unknown = {self.clock, *cells, *self.inputs}  # what `evaluate` can't compute from gates
-        # A macro keeps its contents. It behaves the same if all that goes into it is the same.
-        for name, pins in macros:
-            enable, stopped = self.enable(cells, pins.pop("CLK")[0])
-            self.outputs[f"{name}.CLK"] = enable if stopped else "1"
+        # Whatever a block holds, it behaves the same if all that goes into it is the same.
+        for name, pins, directions in blocks:
             for pin, wires in pins.items():
                 for bit, wire in enumerate(wires):
-                    if pin == "Q":
-                        self.inputs[wire] = f"{name}.Q[{bit}]"
-                        self.unknown.add(wire)
+                    place = f"{name}.{pin}[{bit}]"
+                    if directions[pin] == "output":
+                        if wire != self.clock:
+                            self.inputs[wire] = place
+                            self.unknown.add(wire)
+                    elif pin.lower() == "clk":
+                        enable, stopped = self.enable(cells, wire)
+                        self.outputs[place] = enable if stopped else "1"
                     else:
-                        self.outputs[f"{name}.{pin}[{bit}]"] = wire
+                        self.outputs[place] = wire
 
     def behind_inverters(self, wire):
         """Follow a wire back to where it comes from. The flag tells whether it is inverted there."""
@@ -208,7 +219,7 @@ class Circuit:
     def next_value(self, wire, known, held=None):
         """Compute what a flip-flop holds after the next clock edge."""
         kind, data, enable = self.registers[wire]
-        if kind != FLIP_FLOP:
+        if kind == LATCH:
             raise Unknown
         taken = self.evaluate(data, known, held)
         if enable is None:
@@ -253,7 +264,7 @@ class Pairing:
         self.same = {}
         self.values = {}  # what the inputs and registers hold in many random states
         numbers = random.Random(1)
-        for name in verilog.inputs.values():
+        for name in sorted({*verilog.inputs.values(), *netlist.inputs.values()}):
             self.values[name] = numbers.getrandbits(STATES)
         for register in [(side, wire) for side, circuit in enumerate(circuits) for wire in circuit.registers]:
             self.values[register] = random_state(numbers)
@@ -273,6 +284,7 @@ class Pairing:
     def partner_by_name(self, wire, inverters):
         """Look for a register of the Verilog with a name that a register's wire has, or one behind it."""
         verilog, netlist = self.circuits
+        kind = netlist.registers[wire].kind
         todo, seen = collections.deque([(wire, False)]), set()
         while todo:
             wire, inverted = todo.popleft()
@@ -280,7 +292,8 @@ class Pairing:
                 continue
             seen.add(wire)
             for name in netlist.names[wire]:
-                if verilog.wires.get(name) in verilog.registers:
+                partner = verilog.registers.get(verilog.wires.get(name))
+                if partner and partner.kind == kind:
                     return (0, verilog.wires[name]), inverted
             todo += [(output, not inverted) for output in inverters[wire]]
         return None
@@ -362,7 +375,7 @@ class Pairing:
             if (0, wire) in self.same:
                 continue
             function = verilog.function(wire, known)
-            if register.kind == FLIP_FLOP and (function[0] == 0 or function[1] == ONES):
+            if register.kind != LATCH and (function[0] == 0 or function[1] == ONES):
                 partner = None, function[0] != 0
             else:
                 partner = first.get((register.kind, *function))
@@ -399,23 +412,26 @@ class Pairing:
         """Pair the netlist's registers without a partner by what they do. Return whether there were any."""
         verilog, netlist = self.circuits
         alone = [wire for wire, register in netlist.registers.items()
-                 if register.kind == FLIP_FLOP and (1, wire) not in self.same]
+                 if register.kind != LATCH and (1, wire) not in self.same]
         if not alone:
             return False
         now = self.values_now(ONES, self.values)
         later = self.values_next(now)
+        candidates = []
+        for wire in itertools.chain(verilog.registers, verilog.gates):
+            try:
+                candidates.append((wire, verilog.evaluate(wire, now[0]), verilog.evaluate(wire, later[0])))
+            except Unknown:
+                pass
         found = False
         for wire in alone:
             low, high = netlist.function(wire, now[1])
-            for candidate in itertools.chain(verilog.registers, verilog.gates):
-                try:
-                    held, taken = verilog.evaluate(candidate, now[0]), verilog.evaluate(candidate, later[0])
-                except Unknown:
+            for candidate, held, taken in candidates:
+                same = ((low & ~held) | (high & held)) == taken
+                if not same and ((low & held) | (high & ~held)) != taken ^ ONES:
                     continue
-                difference = ((low & ~held) | (high & held)) ^ taken
-                inverted_difference = ((low & held) | (high & ~held)) ^ taken
-                if difference == 0 or inverted_difference == ONES:
-                    self.same[1, wire] = (0, candidate), difference != 0
+                if all(verilog.registers[end].kind == netlist.registers[wire].kind for end in verilog.behind(candidate)):
+                    self.same[1, wire] = (0, candidate), not same
                     found = True
                     break
         return found
@@ -438,7 +454,7 @@ def truth_table(variables):
 def inverse(kind, function, ones):
     """Return the function of a register that holds the inverse."""
     low, high = function
-    return (high ^ ones, low ^ ones) if kind == FLIP_FLOP else (low, high ^ ones)
+    return (low, high ^ ones) if kind == LATCH else (high ^ ones, low ^ ones)
 
 
 def random_state(numbers):
@@ -457,8 +473,9 @@ def functions(pairing):
     value after the next clock edge.
     """
     verilog, netlist = pairing.circuits
-    if set(verilog.outputs) != set(netlist.outputs) or set(verilog.inputs.values()) != set(netlist.inputs.values()):
-        raise SystemExit("The two have different ports or SRAM macros.")
+    lonely = sorted(set(verilog.outputs) ^ set(netlist.outputs))
+    if lonely:
+        raise SystemExit(f"Only one of the two has {lonely[0]}, and {len(lonely) - 1} more ports or pins of blocks.")
     pairs = {
         (("now", 0, wire, False), ("now", 1, netlist.outputs[name], False)): f"output {name}"
         for name, wire in verilog.outputs.items()
@@ -504,7 +521,8 @@ def differs(pairing, ones, values):
 def write_blif(path, pairing, sides):
     """Write one side of all functions as logic for ABC."""
     circuits = pairing.circuits
-    names = {name: f"i{number}" for number, name in enumerate(circuits[0].inputs.values())}
+    inputs = sorted({*circuits[0].inputs.values(), *circuits[1].inputs.values()})
+    names = {name: f"i{number}" for number, name in enumerate(inputs)}
     states = {}  # the wires that others follow
     lines, written = [], set()
 
@@ -558,35 +576,41 @@ def write_blif(path, pairing, sides):
     ]))
 
 
-def read_circuits(folder, netlist, library, work):
+def read_circuits(folder, netlist, library, blocks, work):
     """Turn the Verilog and the netlist into simple gates."""
     settings = (folder / "config.yaml").read_text()
     top = re.search(r"^DESIGN_NAME: (\S+)", settings, re.M)[1]
+    clock = (re.search(r"^CLOCK_NET: (\S+)", settings, re.M) or re.search(r"^CLOCK_PORT: (\S+)", settings, re.M))[1]
     files = re.search(r"^VERILOG_FILES:\n((?:- .*\n)+)", settings, re.M)[1]
     sources = [folder / file for file in re.findall(r"^- dir::(\S+)", files, re.M)]
-    macros = sorted((folder / "stubs").glob("*.v"))
-    for number, source in enumerate([*sources, *macros]):
-        shutil.copy(source, work / f"source{number}.v")
-    shutil.copy(netlist, work / "netlist.v")
+    for header in {header for source in sources for header in source.parent.glob("*.svh")}:
+        shutil.copy(header, work)
+
+    def read(name, files, options=""):
+        for number, file in enumerate(files):
+            shutil.copy(file, work / f"{name}{number}.v")
+        return "".join(f"read_verilog -sv {options} {name}{number}.v; " for number in range(len(files)))
+
+    # Keep the blocks that nothing in the design depends on.
+    ports = read("block", [*sorted((folder / "stubs").glob("*.v")), *blocks], "-lib") + "setattr -mod -set keep 1 =*; "
     shutil.copy(library, work / "cells.lib")
     gates = sorted(set(re.findall(rf"{CELLS}icgtp_\d+", netlist.read_text())))
     (work / "clock_gates.v").write_text("".join(CLOCK_GATE.format(name=name) for name in gates))
-    stubs = "".join(f"read_verilog source{len(sources) + number}.v; " for number in range(len(macros)))
     simplify = "techmap; dffunmap; simplemap; setattr -unset src; clean"
-    yosys(work, f"{stubs}read_verilog {' '.join(f'source{number}.v' for number in range(len(sources)))}; "
+    yosys(work, f"{ports}{read('source', sources)}"
                 f"hierarchy -check -top {top}; proc -norom; flatten -noscopeinfo; {simplify}; write_json verilog.json")
     # Hiding the names of the cells leaves only names that come from the Verilog.
-    yosys(work, f"{stubs}read_verilog clock_gates.v; read_liberty -ignore_miss_func -nooverwrite cells.lib; "
-                f"read_verilog netlist.v; hierarchy -check -top {top}; rename -hide {top}/t:{CELLS}*; "
+    yosys(work, f"{ports}read_verilog clock_gates.v; read_liberty -ignore_miss_func -nooverwrite cells.lib; "
+                f"{read('netlist', [netlist])}hierarchy -check -top {top}; rename -hide {top}/t:{CELLS}*; "
                 f"proc; flatten -noscopeinfo; {simplify}; write_json netlist.json")
-    return Circuit(work / "verilog.json"), Circuit(work / "netlist.json")
+    return Circuit(work / "verilog.json", clock), Circuit(work / "netlist.json", clock)
 
 
-def prove(folder, netlist, library):
+def prove(folder, netlist, library, blocks=()):
     """Compare the netlist with the Verilog in the folder. Return a sentence for each problem, and the number of functions."""
     with tempfile.TemporaryDirectory() as work:
         work = Path(work)
-        pairing = Pairing(read_circuits(folder, netlist, library, work))
+        pairing = Pairing(read_circuits(folder, netlist, library, blocks, work))
         pairs = functions(pairing)
         # Trying all values takes little time for a few variables, even for the multipliers,
         # which are hard for ABC.
@@ -627,8 +651,10 @@ def main():
     parser.add_argument("folder", type=Path, help="folder of the design, with its config.yaml")
     parser.add_argument("netlist", type=Path)
     parser.add_argument("library", type=Path)
+    parser.add_argument("--blocks", type=Path, nargs="+", default=[], metavar="FILE",
+                        help="Verilog with the ports of other blocks in the design, such as pads")
     arguments = parser.parse_args()
-    problems, count = prove(arguments.folder, arguments.netlist, arguments.library)
+    problems, count = prove(arguments.folder, arguments.netlist, arguments.library, arguments.blocks)
     if problems:
         raise SystemExit("\n".join([*problems[:20], f"{len(problems)} of {count} functions differ, or more."]))
     print(f"The netlist does the same as the Verilog. All {count} functions are equal.")
