@@ -81,10 +81,10 @@ def prove_rounding(folder, width, source=None):
     return run_solver(folder, ROUND, {"WIDTH": width}, "-prove result_ok 1", source=source)
 
 
-def solve(folder, options, rotator=None):
+def solve(folder, options, rotator=None, fast=0):
     source = "".join([rotator or ROTATOR.read_text(), MULTIPLIER.read_text(), ROUND.read_text()])
     # Fewer and narrower operations make the longest proof almost twice as fast.
-    return run_solver(folder, ROTATOR, {}, options, source=source, prepare="opt; wreduce; share; opt -full;")
+    return run_solver(folder, ROTATOR, {"FAST": fast}, options, source=source, prepare="opt; wreduce; share; opt -full;")
 
 
 def go_through(folder, name, **design):
@@ -103,9 +103,10 @@ def test_seeded_rounding_bug_has_a_counterexample(tmp_path, name, old, new):
     assert "SAT proof finished - model found: FAIL!" in prove_rounding(tmp_path, 16, source=source.replace(old, new))
 
 
+@pytest.mark.parametrize("fast", [0, 1])
 @pytest.mark.parametrize("name", CLOCKS)
-def test_rotator_keeps_every_promise(tmp_path, name):
-    assert f"proved base case for {CLOCKS[name]} steps: SUCCESS!" in go_through(tmp_path, name)
+def test_rotator_keeps_every_promise(tmp_path, name, fast):
+    assert f"proved base case for {CLOCKS[name]} steps: SUCCESS!" in go_through(tmp_path, name, fast=fast)
 
 
 @pytest.mark.parametrize("name,broken,old,new", ROTATOR_BUGS, ids=[bug[0] for bug in ROTATOR_BUGS])

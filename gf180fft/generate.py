@@ -139,7 +139,7 @@ def sincos_module(name, size, width):
     return "\n".join(lines) + "\n"
 
 
-def generated_modules(config, stage_lines, reorder_lines, latches):
+def generated_modules(config, stage_lines, reorder_lines, latches, fast=False):
     """Return {module name: Verilog} for the top level, its tables and the stages with SRAM."""
     name = module_name(config)
     width, bits = config.width, config.stages
@@ -178,7 +178,7 @@ def generated_modules(config, stage_lines, reorder_lines, latches):
             modules[table] = sincos_module(table, size, config.twiddle_width)
             index_width = size.bit_length() - 1
             module = "gf180fft_rotator"
-            parameters = [("WIDTH", width), ("TWIDDLE_WIDTH", config.twiddle_width)]
+            parameters = [("WIDTH", width), ("TWIDDLE_WIDTH", config.twiddle_width)] + [("FAST", 1)] * fast
             ports += [("i_w_re", f"w_re{size}"), ("i_w_im", f"w_im{size}")]
             body += [
                 f"    // Twiddle factors for stage {index}, in blocks of {size} samples.",
@@ -583,7 +583,7 @@ def generate(config: Config, output, clock_mhz=40.0, sram="auto", latches="auto"
     macros = macro_instances(lines)
     has_latches = any(line.storage == "latches" for line in lines)
     fast = needs_fast_logic(config, clock_mhz)
-    generated = generated_modules(config, stage_lines, reorder_lines, latches)
+    generated = generated_modules(config, stage_lines, reorder_lines, latches, fast)
     for module, text in generated.items():
         (rtl / f"{module}.v").write_text(text)
     library = [*MODULES]

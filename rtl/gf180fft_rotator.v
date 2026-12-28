@@ -16,7 +16,8 @@
 
 module gf180fft_rotator #(
     parameter WIDTH         = 16,
-    parameter TWIDDLE_WIDTH = 16
+    parameter TWIDDLE_WIDTH = 16,
+    parameter FAST          = 0 // 1 for a fast clock
 ) (
     input  wire                     clk,
     input  wire                     rst,
@@ -68,13 +69,13 @@ module gf180fft_rotator #(
     wire [TWIDDLE_WIDTH-1:0] w_sum  = i_w_im + i_w_re;
     wire [TWIDDLE_WIDTH-1:0] w_diff = i_w_im - i_w_re;
 
-    gf180fft_mul #(.A_WIDTH(WIDTH + 1), .B_WIDTH(TWIDDLE_WIDTH)) u_shared (
+    gf180fft_mul #(.A_WIDTH(WIDTH + 1), .B_WIDTH(TWIDDLE_WIDTH), .FAST(FAST)) u_shared (
         .clk(clk), .rst(rst), .i_valid(take), .i_a(i_sum), .i_b(i_w_re), .o_valid(product_valid[0]),
         .i_ready(product_ready[0]), .o_ready(sum_ready), .o_p(shared));
-    gf180fft_mul #(.A_WIDTH(WIDTH), .B_WIDTH(TWIDDLE_WIDTH)) u_im_part (
+    gf180fft_mul #(.A_WIDTH(WIDTH), .B_WIDTH(TWIDDLE_WIDTH), .FAST(FAST)) u_im_part (
         .clk(clk), .rst(rst), .i_valid(take), .i_a(i_im), .i_b(w_sum), .o_valid(product_valid[1]),
         .i_ready(product_ready[1]), .o_ready(sum_ready), .o_p(im_part));
-    gf180fft_mul #(.A_WIDTH(WIDTH), .B_WIDTH(TWIDDLE_WIDTH)) u_re_part (
+    gf180fft_mul #(.A_WIDTH(WIDTH), .B_WIDTH(TWIDDLE_WIDTH), .FAST(FAST)) u_re_part (
         .clk(clk), .rst(rst), .i_valid(take), .i_a(i_re), .i_b(w_diff), .o_valid(product_valid[2]),
         .i_ready(product_ready[2]), .o_ready(sum_ready), .o_p(re_part));
 

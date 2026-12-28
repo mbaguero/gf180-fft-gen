@@ -35,10 +35,10 @@ def run(sources, build_dir, defines=None):
     return simulate(sources, "gf180fft_mul", "multiplier_cocotb", build_dir, defines)
 
 
-# Operands with more than 40 bits together get a second copy of their registers.
-@pytest.mark.parametrize("a_width,b_width", [(16, 16), (24, 16), (25, 24)])
-def test_verilog(tmp_path, a_width, b_width):
-    parameters = {"A_WIDTH": a_width, "B_WIDTH": b_width}
+# Operands get a second copy of their registers for a fast clock, or with more than 40 bits together.
+@pytest.mark.parametrize("a_width,b_width,fast", [(16, 16, 0), (16, 16, 1), (24, 16, 0), (25, 24, 0)])
+def test_verilog(tmp_path, a_width, b_width, fast):
+    parameters = {"A_WIDTH": a_width, "B_WIDTH": b_width, "FAST": fast}
     env = {f"TEST_{name}": str(width) for name, width in parameters.items()}
     result = simulate([RTL], "gf180fft_mul", "multiplier_cocotb", tmp_path, env=env, parameters=parameters)
     assert result == (TEST_COUNT, 0)

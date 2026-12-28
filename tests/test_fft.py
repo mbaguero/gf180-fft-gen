@@ -125,6 +125,11 @@ def test_matches_model_without_latches(tmp_path):
     assert run(files, config, tmp_path / "build") == (TEST_COUNT, 0)
 
 
+def test_matches_model_with_logic_for_a_fast_clock(tmp_path):
+    files = generate(Config(64), tmp_path / "design", clock_mhz=60)
+    assert run(files, Config(64), tmp_path / "build") == (TEST_COUNT, 0)
+
+
 @pytest.mark.parametrize("name,module,old,new", SEEDED_BUGS, ids=[bug[0] for bug in SEEDED_BUGS])
 def test_seeded_bug_is_caught(tmp_path, name, module, old, new):
     config = Config(64, natural_order=module == "gf180fft_reorder")
@@ -148,12 +153,13 @@ def test_twiddle_sums_fit(width):
             assert -limit <= im + re < limit
 
 
+@pytest.mark.parametrize("clock_mhz", [40, 60])
 @pytest.mark.parametrize("latches", ["auto", "off"])
 @pytest.mark.parametrize("natural_order", [False, True])
 @pytest.mark.parametrize("points", [16, 32, 64, 128, 256, 512, 1024])
-def test_lint(tmp_path, points, natural_order, latches):
+def test_lint(tmp_path, points, natural_order, latches, clock_mhz):
     config = Config(points, natural_order=natural_order)
-    files = generate(config, tmp_path, latches=latches)
+    files = generate(config, tmp_path, clock_mhz, latches=latches)
     files += stand_ins(files)
     subprocess.run(
         ["verilator", "--lint-only", "-Wall", "--top-module", module_name(config), *map(str, files)], check=True

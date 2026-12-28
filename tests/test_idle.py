@@ -63,8 +63,9 @@ def run(folder, files):
     return busy, idle, int(re.findall(r"^(\d+) objects", log, re.M)[-1])
 
 
-def test_registers_rest(tmp_path):
-    busy, idle, ungated = run(tmp_path, generate(CONFIG, tmp_path))
+@pytest.mark.parametrize("clock_mhz", [40, 60])
+def test_registers_rest(tmp_path, clock_mhz):
+    busy, idle, ungated = run(tmp_path, generate(CONFIG, tmp_path, clock_mhz))
     assert len(busy) > 20
     assert not idle
     assert ungated < MOST_UNGATED

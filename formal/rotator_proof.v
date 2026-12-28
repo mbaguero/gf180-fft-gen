@@ -19,7 +19,8 @@
 
 module rotator_proof #(
     parameter WIDTH         = 3,
-    parameter TWIDDLE_WIDTH = 4
+    parameter TWIDDLE_WIDTH = 4,
+    parameter FAST          = 0
 ) (
     input  wire                     clk,
     input  wire                     rst,
@@ -43,7 +44,8 @@ module rotator_proof #(
 
     gf180fft_rotator #(
         .WIDTH        (WIDTH),
-        .TWIDDLE_WIDTH(TWIDDLE_WIDTH)
+        .TWIDDLE_WIDTH(TWIDDLE_WIDTH),
+        .FAST         (FAST)
     ) u_rotator (
         .clk    (clk),
         .rst    (rst),
