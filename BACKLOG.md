@@ -4,10 +4,9 @@ The builder agent takes the first item under "Ready". Reorder the list to change
 
 ## Ready
 
-1. **Fix the antenna errors that keep coming back.** Now and then, one long Metal2 wire on a small gate breaks the antenna rule, and every repair round puts its diode where it doesn't help. Done when a layout that is stuck this way becomes clean without changing its placement.
-2. **Shorten the way into the longest delay lines.** At 1024 points and 50 MHz, the slowest path has no logic at all. It is the wire from the first register of the 512-sample line to its latches, through nine buffers. Done when 1024 points have at least 1 ns to spare at 50 MHz in the default order, and no block grows by more than 1%.
-3. **Repair weak gates at faster clocks.** With 128 points at 60 MHz, 256 at 55 and 64 in natural order at 60, one or two signals change too slowly. Small gates such as `aoi21_1` drive them, and the last timing repair enlarges the gates behind them. Done when these three layouts are clean, and the layouts at 40 MHz don't change.
-4. **Leave time for a slow machine.** The layout job of 1024 points in natural order takes 4.4 of its 5.8 hours. On a slow GitHub machine it took longer and was stopped. Done when it takes 3.5 hours or less with every check still in it, such as with the simulation in a job of its own.
+1. **Prepare release 1.1.0.** Since 1.0.0, clocks went up by as much as 5 MHz, hold slack grew at every size, and layouts with antenna errors can be cured. Done when the version and the release notes are ready, and the owner only has to publish it.
+2. **Get past a placement that stops because a few cells still overlap.** That happened to two layouts of 1024 points in natural order at 50 MHz. The legalizer moves cells only a short way, so a dense spot can stay stuck. Done when such a layout gets clean without another clock, as `gf180fft.reroute` does it for antenna errors, or when the guide says why it can't be.
+3. **Say so when a clock is faster than any that was laid out.** The generator takes every `--clock-mhz`, and the user finds out hours later that the layout misses it. Done when it prints a warning for a clock above those in the guide's table, and a test keeps the two in step.
 
 ## Later, needs the owner first
 

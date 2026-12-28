@@ -4,6 +4,7 @@ import json
 import shutil
 from pathlib import Path
 
+from gf180fft import power
 from gf180fft.accuracy import signal_to_noise_db
 from gf180fft.area import ASPECT_RATIO, floorplan, utilization
 from gf180fft.latches import CLOCK_GATE
@@ -87,15 +88,17 @@ def delay_lines(config, sram="auto", latches="auto"):
     ]
 
 
-def cost(config, stage_lines, reorder_lines, fast):
-    """Estimate the area, and count the multipliers and delay lines.
+def cost(config, stage_lines, reorder_lines, clock_mhz, fast):
+    """Estimate the area and the power, and count the multipliers and delay lines.
 
     The counts leave out the twiddle tables and other registers.
     """
     macros = macro_instances(stage_lines + reorder_lines)
     _, width, height = floorplan(config, stage_lines + reorder_lines, macros, fast)
+    busy, idle = power.estimate(config, stage_lines + reorder_lines, clock_mhz, fast)
     return {
         "estimated_area_mm2": round(width * height / 1e6, 2),
+        "estimated_power_mw": {"busy": round(busy), "idle": round(idle, 1)},
         "complex_multipliers": sum(stage[0] == "rotator" for stage in plan_stages(config.points)),
         "stage_delay_samples": [line.samples for line in stage_lines],
         "stage_delay_storage": [line.storage for line in stage_lines],
@@ -136,7 +139,7 @@ def sincos_module(name, size, width):
     return "\n".join(lines) + "\n"
 
 
-def generated_modules(config, stage_lines, reorder_lines, latches):
+def generated_modules(config, stage_lines, reorder_lines, latches, fast=False):
     """Return {module name: Verilog} for the top level, its tables and the stages with SRAM."""
     name = module_name(config)
     width, bits = config.width, config.stages
@@ -175,7 +178,7 @@ def generated_modules(config, stage_lines, reorder_lines, latches):
             modules[table] = sincos_module(table, size, config.twiddle_width)
             index_width = size.bit_length() - 1
             module = "gf180fft_rotator"
-            parameters = [("WIDTH", width), ("TWIDDLE_WIDTH", config.twiddle_width)]
+            parameters = [("WIDTH", width), ("TWIDDLE_WIDTH", config.twiddle_width)] + [("FAST", 1)] * fast
             ports += [("i_w_re", f"w_re{size}"), ("i_w_im", f"w_im{size}")]
             body += [
                 f"    // Twiddle factors for stage {index}, in blocks of {size} samples.",
@@ -253,17 +256,25 @@ module {name} (
     end
 
 {chr(10).join(body)}
+    // `starts` is high if `count` is 0. It has a register of its own, because
+    // o_first may have to cross the whole block.
     reg [{bits - 1}:0] count;
+    reg starts;
     always @(posedge clk) begin
-        if (rst) count <= {bits}'d0;
-        else if (o_valid & o_ready) count <= count + {bits}'d1;
+        if (rst) begin
+            count <= {bits}'d0;
+            starts <= 1'b1;
+        end else if (o_valid & o_ready) begin
+            count <= count + {bits}'d1;
+            starts <= &count;
+        end
     end
 
     assign o_valid = valid[{last}];
     assign ready[{last}] = o_ready;
     assign o_{first} = re[{last}];
     assign o_{second} = im[{last}];
-    assign o_first = o_valid & (count == {bits}'d0);
+    assign o_first = o_valid & starts;
 
 endmodule
 
@@ -319,7 +330,7 @@ def synthesis_script(clock_mhz, fast):
 
     With `fast`, they look for short paths first and save area where there is time
     left. The logic takes about a tenth more area, and its slowest path is about a fifth
-    shorter.
+    shorter. The multipliers' second registers come on top of that.
     """
     time = f"{SYNTHESIS_SHARE * 1e6 / clock_mhz:.0f}"  # ps
     if fast:
@@ -349,6 +360,19 @@ upsize -D {time}
 dnsize -D {time}
 stime -p
 """
+
+
+# The repair of hold times normally leaves a path alone if its setup slack would drop
+# below the margin. A slower clock cures a missed setup time, but not a hold time.
+HOLD_FIRST = """\
+PL_RESIZER_ALLOW_SETUP_VIOS: true
+GRT_RESIZER_ALLOW_SETUP_VIOS: true
+"""
+
+
+# Above 40 MHz, timing repair enlarges many gates after the last repair of slow
+# signals. These three are too weak for the larger gates behind them.
+WEAK_GATES = "".join(f"- gf180mcu_fd_sc_mcu7t5v0__{gate}\n" for gate in ("aoi21_1", "oai21_1", "oai31_2"))
 
 
 def layout_config(config, clock_mhz, modules, lines, macros, latches, fast):
@@ -468,6 +492,7 @@ EXTRA_EXCLUDED_CELLS:
 - gf180mcu_fd_sc_mcu7t5v0__aoi211_1
 - gf180mcu_fd_sc_mcu7t5v0__nor4_1
 - gf180mcu_fd_sc_mcu7t5v0__nor3_1
+{WEAK_GATES if fast and clock_mhz > 40 else ""}\
 
 # Clock buffers may drive larger loads than other cells, as {name}.sdc says. So
 # the tree needs few of them, and the clock arrives sooner. Behind a clock gate,
@@ -518,8 +543,10 @@ LAYERS_RC:
 # The final wires can take most of a nanosecond of the setup slack away.
 PL_RESIZER_SETUP_SLACK_MARGIN: {setup_margin}
 GRT_RESIZER_SETUP_SLACK_MARGIN: {setup_margin}
-PL_RESIZER_HOLD_SLACK_MARGIN: 0.2
-GRT_RESIZER_HOLD_SLACK_MARGIN: 0.2
+# They take up to 0.16 ns of the hold slack.
+PL_RESIZER_HOLD_SLACK_MARGIN: 0.3
+GRT_RESIZER_HOLD_SLACK_MARGIN: 0.3
+{HOLD_FIRST if clock_mhz > 40 else ""}\
 
 # The first routes of larger FFTs don't quite fit, but the final ones do.
 GRT_ALLOW_CONGESTION: true
@@ -557,7 +584,7 @@ def generate(config: Config, output, clock_mhz=40.0, sram="auto", latches="auto"
     macros = macro_instances(lines)
     has_latches = any(line.storage == "latches" for line in lines)
     fast = needs_fast_logic(config, clock_mhz)
-    generated = generated_modules(config, stage_lines, reorder_lines, latches)
+    generated = generated_modules(config, stage_lines, reorder_lines, latches, fast)
     for module, text in generated.items():
         (rtl / f"{module}.v").write_text(text)
     library = [*MODULES]
@@ -591,7 +618,7 @@ def generate(config: Config, output, clock_mhz=40.0, sram="auto", latches="auto"
         "scaling": f"1/{config.points}",
         "snr_db": round(signal_to_noise_db(config), 1),
         "latency_clocks": latency(config),
-        **cost(config, stage_lines, reorder_lines, fast),
+        **cost(config, stage_lines, reorder_lines, clock_mhz, fast),
         "clock_mhz": clock_mhz,
     }
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")

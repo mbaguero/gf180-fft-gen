@@ -80,11 +80,23 @@ def test_read_sdf():
     (WIDTH (posedge E) (0.798:0.798:0.798))
   )
 """),
+        (f"{LIBRARY}__dffq_2", "same", """\
+  (TIMINGCHECK
+    (SETUP D (posedge CLK) (0.454:0.454:0.454))
+    (HOLD (posedge D) (posedge CLK) (0.099:0.099:0.099))
+    (HOLD (negedge D) (posedge CLK) (0.169:0.169:0.169))
+    (PERIOD CLK (2.148:2.148:2.148))
+  )
+"""),
     ])
     wires, paths, limits = read_sdf(text, max)
     assert wires == {("u.v[7]$x", "A1"): (0.25, 0.5), ("c", "CLK"): (0.1, 0.2), ("", "o_re[3]"): (1, 1)}
-    assert paths == {"u.v[7]$x": {("A1", "ZN"): (0.2, 0.4)}, "c": {}}
-    assert limits == {"u.v[7]$x": {}, "c": {("SETUP", "D"): 1.019, ("HOLD", "D"): -0.075}}
+    assert paths == {"u.v[7]$x": {("A1", "ZN"): (0.2, 0.4)}, "c": {}, "same": {}}
+    assert limits == {
+        "u.v[7]$x": {},
+        "c": {("SETUP", "D"): 1.019, ("HOLD", "D"): -0.075},
+        "same": {("SETUP", "D"): 0.454, ("HOLD", "D"): 0.169},
+    }
     assert read_sdf(text, min)[1]["u.v[7]$x"] == {("A1", "ZN"): (0.1, 0.3)}
     with pytest.raises(ValueError, match="ns"):
         read_sdf(text.replace("1ns", "1ps"), max)

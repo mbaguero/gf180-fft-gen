@@ -177,7 +177,7 @@ If you lay out the FFT together with your logic, these values apply to the pins 
 | --- | --- |
 | `rtl/` | The Verilog, for simulation and synthesis |
 | `test/` | A testbench and its data, to [simulate the FFT](#simulate-the-fft) |
-| `summary.json` | The latency, the scaling, the accuracy and what the design costs, with an estimate of its area. No tool needs it |
+| `summary.json` | The latency, the scaling, the accuracy and what the design costs, with estimates of its area and power. No tool needs it |
 | `config.yaml` | LibreLane settings that lay out the FFT as a block of its own. Its comments give the reasons |
 | `fft64.sdc` | The timing constraints. `config.yaml` points to it |
 | `synthesis.abc` | How to turn the logic into gates. `config.yaml` points to it |
@@ -185,7 +185,9 @@ If you lay out the FFT together with your logic, these values apply to the pins 
 | `pdn.tcl` | Only with [SRAM](../README.md#sram): the power grid, joined to the macros. `config.yaml` points to it |
 | `stubs/` | Only with SRAM: stand-ins for the macros, for lint, simulation and synthesis. A layout doesn't use them |
 
-The area is an estimate of the finished block, in `estimated_area_mm2`. It holds for the default clock and the settings in `config.yaml`, and was within 10% of every layout so far.
+The area is an estimate of the finished block, in `estimated_area_mm2`. It holds for the settings in `config.yaml`, and was within 10% of every layout so far.
+
+`estimated_power_mw` is the power at the chosen clock, for a typical chip at 5 V and 25 °C. `busy` is with a random sample on every clock, and `idle` is without samples. Both were within 15% of what [the script for finished layouts](#power) gives, which leaves out glitches, so expect the real power to be somewhat higher.
 
 ### Latches
 
@@ -216,29 +218,40 @@ The last command says whether the layout is clean: timing in every corner, desig
 
 With SRAM, add `--magic build/fft1024/runs/local/*-magic-drc/reports/drc.magic.rpt`. Magic is one of the two tools that check the design rules. Its rules don't fit the inside of the foundry's macros, so it finds thousands of errors there, and this leaves out only those. The other tool, KLayout, uses the foundry's own rules and accepts the macros.
 
+#### Antenna errors
+
+About one layout in fifty ends with a message such as `1 KLayout antenna errors found`. A wire on one layer is then so long that it can damage a gate while the chip is made, and LibreLane has no more places for a diode that protects it. You don't have to start again:
+
+```
+python3 -m gf180fft.reroute build/fft64/runs/local
+```
+
+This blocks a small area on the way of each such wire, near its gate, so that the router has to change to a higher layer there. It prints the options for a second run, which keeps every cell in its place and routes only what the areas touch. All checks run again, in `runs/local-rerouted`.
+
 ### Faster clocks
 
 The project's own layouts run at 40 MHz. These clocks gave a clean layout too, with nothing changed but `--clock-mhz`:
 
 | Points | Clock | Slack | Block | Power, busy | Also tried |
 | --- | --- | --- | --- | --- | --- |
-| 16 | 60 MHz | 1.81 ns | 0.48 mm² | 191 mW | |
-| 32 | 60 MHz | 1.37 ns | 0.84 mm² | 306 mW | |
-| 64 | 60 MHz | 0.29 ns | 1.00 mm² | 362 mW | 70 MHz misses by 0.32 ns |
-| 64, inverse | 60 MHz | 1.53 ns | 1.01 mm² | 363 mW | |
-| 64, natural order | 55 MHz | 1.91 ns | 1.20 mm² | 388 mW | 60 MHz has signals that change too slowly |
-| 64, words of 8 bits | 60 MHz | 1.88 ns | 0.43 mm² | 155 mW | |
-| 64, words of 12 bits | 60 MHz | 1.69 ns | 0.69 mm² | 241 mW | |
-| 64, words of 20 bits | 50 MHz | 1.86 ns | 1.35 mm² | 394 mW | 55 MHz has 0.32 ns left |
-| 128 | 55 MHz | 1.73 ns | 1.49 mm² | 430 mW | 60 MHz has signals that change too slowly |
-| 256 | 50 MHz | 1.76 ns | 1.92 mm² | 446 mW | 55 MHz has signals that change too slowly |
-| 512 | 50 MHz | 1.37 ns | 2.91 mm² | 569 mW | 55 MHz has no slack left, 60 MHz misses by 1.48 ns |
-| 1024 | 50 MHz | 0.46 ns | 4.21 mm² | 636 mW | 55 MHz misses by 0.40 ns |
-| 1024, SRAM | 50 MHz | 1.10 ns | 4.71 mm² | 974 mW | 55 MHz misses by 0.15 ns |
+| 16 | 60 MHz | 1.88 ns | 0.52 mm² | 207 mW | |
+| 32 | 60 MHz | 1.10 ns | 0.90 mm² | 327 mW | 65 MHz misses by 0.91 ns |
+| 64 | 60 MHz | 1.43 ns | 1.08 mm² | 381 mW | 65 MHz has 0.41 ns left |
+| 64, inverse | 60 MHz | 1.36 ns | 1.08 mm² | 383 mW | |
+| 64, natural order | 60 MHz | 1.49 ns | 1.26 mm² | 457 mW | |
+| 64, words of 8 bits | 60 MHz | 1.89 ns | 0.46 mm² | 168 mW | |
+| 64, words of 12 bits | 60 MHz | 1.61 ns | 0.74 mm² | 259 mW | |
+| 64, words of 20 bits | 50 MHz | 1.79 ns | 1.47 mm² | 425 mW | 55 MHz has 0.76 ns left |
+| 128 | 60 MHz | 1.32 ns | 1.59 mm² | 510 mW | 65 MHz misses by 0.10 ns |
+| 256 | 55 MHz | 1.24 ns | 2.02 mm² | 527 mW | 60 MHz misses by 0.09 ns |
+| 512 | 55 MHz | 1.21 ns | 3.04 mm² | 668 mW | 60 MHz has 0.12 ns left |
+| 1024 | 50 MHz | 0.76 ns | 4.23 mm² | 650 mW | 55 MHz has 0.56 ns left |
+| 1024, natural order | 45 MHz | 2.05 ns | 6.88 mm² | 788 mW | 50 MHz has 0.31 ns left, but placement can fail |
+| 1024, SRAM | 50 MHz | 0.93 ns | 4.71 mm² | 984 mW | 55 MHz has 0.56 ns left |
 
-Slack is what the slowest path has left in the slowest of the nine corners. It changes by up to 1 ns between two similar layouts, because small differences lead the tools to other gates and wires. So if yours misses its clock by a few tenths of a nanosecond, a slightly different clock may already do.
+Slack is what the slowest path has left in the slowest of the nine corners. It changes by up to 1 ns between two similar layouts, because small differences lead the tools to other gates and wires. So if yours misses its clock by a few tenths of a nanosecond, a slightly different clock may already do. The same can help if placement stops because a few cells still overlap.
 
-Above 40 MHz, the generator chooses faster logic, which makes a block 5 to 9% larger. At 1024 points it does so only above 50 MHz, because the slowest paths there are long wires. If a sample and a factor have more than 40 bits together, it does so above 35 MHz at every size. A faster clock takes more power. The project repeats only the 64-point layout at 60 MHz, once a month, so check your own.
+Above 40 MHz, the generator chooses faster logic and gives every multiplier a second copy of its input registers. That makes a block 7 to 19% larger. At 1024 points it does so only above 50 MHz, because the slowest paths there are long wires. If a sample and a factor have more than 40 bits together, it does so above 35 MHz at every size. A faster clock takes more power. The project repeats the layouts of this table once a month. For any other clock or option, check your own.
 
 ### What comes out
 

@@ -77,8 +77,9 @@ SEEDED_BUGS = [
     ("multiplier_loads_too_early", "gf180fft_mul", "step & valid_q[1]", "step & valid_q[0]"),
     ("rotator_misses_a_sum", "gf180fft_rotator", "sum_ready & (&product_valid)", "sum_ready & i_valid"),
     ("rotator_misses_a_result", "gf180fft_rotator", "clamp_ready & sum_valid", "clamp_ready & i_valid"),
-    ("marker_ignores_stalls", "fft64", "else if (o_valid & o_ready) count", "else if (o_valid) count"),
-    ("marker_off_by_one", "fft64", "count == 6'd0", "count == 6'd1"),
+    ("marker_ignores_stalls", "fft64", "else if (o_valid & o_ready) begin", "else if (o_valid) begin"),
+    ("marker_off_by_one", "fft64", "starts <= &count;", "starts <= count == 6'd0;"),
+    ("marker_misses_the_first_frame", "fft64", "starts <= 1'b1;", "starts <= 1'b0;"),
     ("twiddle_off_by_one", "fft64_sincos64", "4'd5: {o_cos, o_sin} = ", "4'd5: {o_cos, o_sin} = 32'd1 ^ "),
     ("reorder_never_skips", "gf180fft_reorder", "out = skip ? in : stored", "out = stored"),
     ("reorder_drops_waiting_sample", "gf180fft_reorder", ".i_data(skip ? stored : in)", ".i_data(in)"),
@@ -124,6 +125,11 @@ def test_matches_model_without_latches(tmp_path):
     assert run(files, config, tmp_path / "build") == (TEST_COUNT, 0)
 
 
+def test_matches_model_with_logic_for_a_fast_clock(tmp_path):
+    files = generate(Config(64), tmp_path / "design", clock_mhz=60)
+    assert run(files, Config(64), tmp_path / "build") == (TEST_COUNT, 0)
+
+
 @pytest.mark.parametrize("name,module,old,new", SEEDED_BUGS, ids=[bug[0] for bug in SEEDED_BUGS])
 def test_seeded_bug_is_caught(tmp_path, name, module, old, new):
     config = Config(64, natural_order=module == "gf180fft_reorder")
@@ -147,12 +153,13 @@ def test_twiddle_sums_fit(width):
             assert -limit <= im + re < limit
 
 
+@pytest.mark.parametrize("clock_mhz", [40, 60])
 @pytest.mark.parametrize("latches", ["auto", "off"])
 @pytest.mark.parametrize("natural_order", [False, True])
 @pytest.mark.parametrize("points", [16, 32, 64, 128, 256, 512, 1024])
-def test_lint(tmp_path, points, natural_order, latches):
+def test_lint(tmp_path, points, natural_order, latches, clock_mhz):
     config = Config(points, natural_order=natural_order)
-    files = generate(config, tmp_path, latches=latches)
+    files = generate(config, tmp_path, clock_mhz, latches=latches)
     files += stand_ins(files)
     subprocess.run(
         ["verilator", "--lint-only", "-Wall", "--top-module", module_name(config), *map(str, files)], check=True

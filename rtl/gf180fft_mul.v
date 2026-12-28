@@ -17,7 +17,8 @@
 
 module gf180fft_mul #(
     parameter A_WIDTH = 16,
-    parameter B_WIDTH = 16
+    parameter B_WIDTH = 16,
+    parameter FAST    = 0 // 1 for a fast clock
 ) (
     input  wire                       clk,
     input  wire                       rst,
@@ -39,7 +40,7 @@ module gf180fft_mul #(
     localparam B1   = LOW - B0;
     localparam B2   = HIGH / 2;
     localparam B3   = HIGH - B2;
-    localparam WIDE = A_WIDTH + B_WIDTH > 40;
+    localparam COPY = FAST != 0 || A_WIDTH + B_WIDTH > 40;
 
     reg [2:0]              valid_q;
     reg [A_WIDTH-1:0]      a_q;
@@ -61,13 +62,13 @@ module gf180fft_mul #(
     assign i_ready = step;
 
     // Every bit of an operand takes part in four partial products. In a wide
-    // multiplier that is so much load that it makes these registers slow. A second
-    // copy then takes half of it. The copy is inverted, because synthesis would
-    // merge two equal ones.
+    // multiplier, or for a fast clock, that is so much load that it makes these
+    // registers slow. A second copy then takes half of it. The copy is inverted,
+    // because synthesis would merge two equal ones.
     wire [A_WIDTH-1:0] a_copy; // for the upper half of i_b
     wire [B_WIDTH-1:0] b_copy; // for the upper half of i_a
     generate
-        if (WIDE) begin : g_copies
+        if (COPY) begin : g_copies
             reg [A_WIDTH-1:0] a_n;
             reg [B_WIDTH-1:0] b_n;
             always @(posedge clk) begin

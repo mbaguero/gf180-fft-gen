@@ -15,6 +15,7 @@ from test_formal import ROOT, run_solver
 
 DELAY = ROOT / "rtl" / "gf180fft_latch_delay.v"
 GATE = ROOT / "rtl" / "gf180fft_clock_gate.v"
+ENABLE = ROOT / "rtl" / "gf180fft_enable.v"
 PROPERTIES = ("word_ok", "open_ok", "stay_ok", "turn_ok", "place_ok")
 
 SIZES = (16, 32, 64, 128, 256, 512, 1024)
@@ -53,9 +54,9 @@ SEEDED_BUGS = [
     ("words_slip_through", "word_ok", "STAGES * LANES - stage", "STAGES * LANES"),
     ("word_leaves_too_late", "stay_ok", "STAGES * LANES - stage", "STAGES * LANES + stage"),
     ("two_words_leave", "word_ok", "{WIDTH{last}}", "{WIDTH{1'b1}}"),
-    ("loses_top_bit", "word_ok", "source = first;", "source = {1'b0, first[WIDTH-2:0]};"),
+    ("loses_top_bit", "word_ok", "latest <= i_data;", "latest <= {1'b0, i_data[WIDTH-2:0]};"),
     # Random data would almost never show this one.
-    ("spoils_one_value", "word_ok", "source = first;", "source = first ^ (first == 32'h600dcafe);"),
+    ("spoils_one_value", "word_ok", "latest <= i_data;", "latest <= i_data ^ (i_data == 32'h600dcafe);"),
     ("every_lane_opens", "open_ok", "en & turn[lane]", "en"),
     ("opens_in_the_second_half", "open_ok", "o_clk = clk & open", "o_clk = ~clk & open"),
     ("gate_follows_its_enable", "word_ok", "if (~clk) open = i_en", "open = i_en"),
@@ -98,7 +99,7 @@ def solve(folder, options, source=None, depth=SHORT, width=DEFAULT_WIDTH, prepar
     (folder / "latches.v").write_text("\n".join(lines) + "\n")
     return run_solver(
         folder, DELAY, {"WIDTH": width, "DEPTH": depth, "LANES": lanes, "STAGES": stages}, options,
-        source=source or DELAY.read_text() + GATE.read_text(), prepare=f"memory; clk2fflogic; {prepare}",
+        source=source or DELAY.read_text() + GATE.read_text() + ENABLE.read_text(), prepare=f"memory; clk2fflogic; {prepare}",
     )
 
 

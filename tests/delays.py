@@ -123,6 +123,7 @@ def read_sdf(text, pick):
     Return the delays of the wires as {(cell, pin): (rise, fall)}, those of the
     cells as {cell: {(input, output): (rise, fall)}}, and the setup and hold times
     as {cell: {("SETUP" or "HOLD", pin): time}}. All are in ns.
+    The file has one time for both edges of a pin if they are the same.
     """
     if "(TIMESCALE 1ns)" not in text:
         raise ValueError("expected times in ns")
@@ -131,7 +132,7 @@ def read_sdf(text, pick):
         r"\(INSTANCE (?P<cell>\S+)\)"
         r"|\(INTERCONNECT \S+ (?P<to>\S+) \((?P<to_rise>[^)]*)\) \((?P<to_fall>[^)]*)\)"
         r"|\(IOPATH (?P<input>\S+) (?P<output>\S+) \((?P<rise>[^)]*)\) \((?P<fall>[^)]*)\)"
-        r"|\((?P<limit>SETUP|HOLD) \(\w+ (?P<pin>[^)]+)\) \(\w+ \w+\) \((?P<time>[^)]*)\)",
+        r"|\((?P<limit>SETUP|HOLD) (?:\(\w+ )?(?P<pin>[^\s()]+)\)? \(\w+ \w+\) \((?P<time>[^)]*)\)",
         text,
     ):
         if match["cell"]:
