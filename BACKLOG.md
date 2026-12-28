@@ -4,7 +4,8 @@ The builder agent takes the first item under "Ready". Reorder the list to change
 
 ## Ready
 
-1. **Shorten the way into the longest delay lines.** At 1024 points and 50 MHz, the slowest path has no logic at all. It is the wire from the first register of the 512-sample line to its latches, through nine buffers. Done when 1024 points have at least 1 ns to spare at 50 MHz in the default order, and no block grows by more than 1%.
+1. **Give 1024 points in natural order more hold slack.** Their layouts are clean, but only 0.04 to 0.05 ns are left in the worst corner, while every other size has at least 0.07 ns. Done when both have at least 0.1 ns, with and without SRAM, and no block grows by more than 1%.
+2. **Lay out 1024 points in natural order at 50 MHz.** Placement stops there with a few cells that still overlap after the last timing repair. Done when the layout is clean, or when the guide says why it can't be.
 
 ## Later, needs the owner first
 

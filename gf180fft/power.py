@@ -11,7 +11,7 @@ def estimate(config, lines, clock_mhz, fast=False):
     fast logic. The estimate is for 5 V and 25 °C, like `scripts/power.py`, which
     measures the finished netlist. The factors are the energy in pJ for each clock,
     fitted to its results for 31 layouts of 8 to 24 bits at 40 to 60 MHz. The estimate
-    is within 6% of each of them with samples, and within 10% without.
+    is within 6% of each of them with samples, and within 14% without.
     """
     latches = [(line.bits, sum(lanes_and_stages(line.samples))) for line in lines if line.storage == "latches"]
     flip_flops = [line for line in lines if line.storage == "flip-flops"]
