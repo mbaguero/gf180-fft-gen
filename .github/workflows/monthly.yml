@@ -32,7 +32,7 @@ jobs:
           {"name": "fft64-20bit-50mhz", "options": "--points 64 --width 20 --twiddle-width 20 --clock-mhz 50"},
           {"name": "fft128-60mhz", "options": "--points 128 --clock-mhz 60"},
           {"name": "fft256-55mhz", "options": "--points 256 --clock-mhz 55"},
-          {"name": "fft512-50mhz", "options": "--points 512 --clock-mhz 50"},
+          {"name": "fft512-55mhz", "options": "--points 512 --clock-mhz 55"},
           {"name": "fft1024-50mhz", "options": "--points 1024 --clock-mhz 50"},
           {"name": "fft1024-sram-50mhz", "options": "--points 1024 --sram 512 --clock-mhz 50"}
         ]

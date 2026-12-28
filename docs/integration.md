@@ -241,10 +241,10 @@ The project's own layouts run at 40 MHz. These clocks gave a clean layout too, w
 | 64, natural order | 60 MHz | 1.58 ns | 1.26 mm² | 449 mW | |
 | 64, words of 8 bits | 60 MHz | 1.75 ns | 0.46 mm² | 166 mW | |
 | 64, words of 12 bits | 60 MHz | 1.69 ns | 0.74 mm² | 256 mW | |
-| 64, words of 20 bits | 50 MHz | 1.80 ns | 1.47 mm² | {20} mW | 55 MHz has 0.76 ns left |
+| 64, words of 20 bits | 50 MHz | 1.80 ns | 1.47 mm² | 420 mW | 55 MHz has 0.76 ns left |
 | 128 | 60 MHz | 1.45 ns | 1.59 mm² | 505 mW | 65 MHz misses by 0.10 ns |
-| 256 | 55 MHz | 1.48 ns | 2.02 mm² | 522 mW | {256} |
-| 512 | 50 MHz | {512} |
+| 256 | 55 MHz | 1.48 ns | 2.02 mm² | 522 mW | 60 MHz misses by 0.09 ns |
+| 512 | 55 MHz | 1.44 ns | 3.04 mm² | 663 mW | |
 | 1024 | 50 MHz | 1.35 ns | 4.23 mm² | 646 mW | {1024} |
 | 1024, SRAM | 50 MHz | 0.99 ns | 4.71 mm² | 977 mW | 55 MHz misses by 0.15 ns |
 

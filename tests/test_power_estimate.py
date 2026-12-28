@@ -39,10 +39,11 @@ MEASURED = {
     "--points 64 --natural-order --clock-mhz 60": (449, 21.8),
     "--points 64 --width 8 --twiddle-width 8 --clock-mhz 60": (166, 13.9),
     "--points 64 --width 12 --twiddle-width 12 --clock-mhz 60": (256, 16.6),
+    "--points 64 --width 20 --twiddle-width 20 --clock-mhz 50": (420, 19.0),
     "--points 64 --width 20 --twiddle-width 20 --clock-mhz 55": (470, 21.3),
     "--points 128 --clock-mhz 60": (505, 25.8),
     "--points 256 --clock-mhz 55": (522, 28.9),
-    "--points 512 --clock-mhz 50": (585, 32.5),
+    "--points 512 --clock-mhz 55": (663, 35.9),
     "--points 1024 --clock-mhz 50": (646, 36.9),
     "--points 1024 --sram 512 --clock-mhz 50": (977, 54.5),
 }
