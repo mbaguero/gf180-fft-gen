@@ -53,13 +53,26 @@ jobs:
           run() {
             python3 -m librelane --docker-no-tty --dockerized --pdk-root "$PDK_ROOT" --pdk gf180mcuD "$@"
           }
-          if ! run --run-tag ci "$FOLDER/config.yaml"; then
-            # Only antenna errors get a second try, with new routes for their wires. All checks run again.
-            python3 -m gf180fft.reroute "$FOLDER/runs/ci" | tee -a "$GITHUB_STEP_SUMMARY"
+          tag=ci
+          if run --run-tag ci "$FOLDER/config.yaml"; then done=yes; else done=no; fi
+          # If cells still overlap, the step that stopped gets up to three more tries, each with a larger margin.
+          for _ in 1 2 3; do
+            if [ $done = yes ] || ! python3 -m gf180fft.nudge "$FOLDER/runs/$tag" > nudge.txt; then break; fi
+            tee -a "$GITHUB_STEP_SUMMARY" < nudge.txt
+            # shellcheck disable=SC2046 # the last line is a list of options
+            if run $(tail -1 nudge.txt); then done=yes; fi
+            tag=$tag-nudged
+          done
+          if [ $done = no ]; then
+            # Antenna errors get one more try, with new routes for their wires. All checks run again.
+            python3 -m gf180fft.reroute "$FOLDER/runs/$tag" | tee -a "$GITHUB_STEP_SUMMARY"
             run --run-tag rerouted --from Odb.AddRoutingObstructions-1 "$FOLDER/reroute.yaml" \
-              --with-initial-state "$(ls "$FOLDER"/runs/ci/*-odb-removeroutingobstructions/state_out.json)"
+              --with-initial-state "$(ls "$FOLDER/runs/$tag"/*-odb-removeroutingobstructions/state_out.json)"
+            tag=rerouted
+          fi
+          if [ $tag != ci ]; then
             mv "$FOLDER/runs/ci" "$FOLDER/runs/first"
-            mv "$FOLDER/runs/rerouted" "$FOLDER/runs/ci"
+            mv "$FOLDER/runs/$tag" "$FOLDER/runs/ci"
           fi
           echo "Layout run time: $((SECONDS - start)) seconds on $(nproc) cores" >> "$GITHUB_STEP_SUMMARY"
       - name: Show timing

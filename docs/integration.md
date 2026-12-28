@@ -218,6 +218,16 @@ The last command says whether the layout is clean: timing in every corner, desig
 
 With SRAM, add `--magic build/fft1024/runs/local/*-magic-drc/reports/drc.magic.rpt`. Magic is one of the two tools that check the design rules. Its rules don't fit the inside of the foundry's macros, so it finds thousands of errors there, and this leaves out only those. The other tool, KLayout, uses the foundry's own rules and accepts the macros.
 
+#### Cells that overlap
+
+Now and then LibreLane stops with `detailed placement checks failed`, because a few cells in a crowded spot found no place. That has only happened at 1024 points in natural order and 50 MHz so far. You don't have to start again:
+
+```
+python3 -m gf180fft.nudge build/fft64/runs/local
+```
+
+This prints the options for a second run. It starts with the step that stopped and lets it repair a little more than before, so that the cells around the crowded spot end up elsewhere. If it stops there again, repeat this with the new run, `runs/local-nudged`.
+
 #### Antenna errors
 
 About one layout in fifty ends with a message such as `1 KLayout antenna errors found`. A wire on one layer is then so long that it can damage a gate while the chip is made, and LibreLane has no more places for a diode that protects it. You don't have to start again:
