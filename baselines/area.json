@@ -16,5 +16,17 @@
   "fft64-8bit": {"design__die__area": 408666, "design__instance__area__stdcell": 272069},
   "fft64-12bit": {"design__die__area": 647364, "design__instance__area__stdcell": 434494},
   "fft64-20bit": {"design__die__area": 1294910, "design__instance__area__stdcell": 891550},
-  "fft64-60mhz": {"design__die__area": 1044080, "design__instance__area__stdcell": 753145}
+  "fft64-60mhz": {"design__die__area": 1044080, "design__instance__area__stdcell": 753145},
+  "fft16-60mhz": {"design__die__area": 508011, "design__instance__area__stdcell": 355890},
+  "fft32-60mhz": {"design__die__area": 876031, "design__instance__area__stdcell": 615846},
+  "ifft64-60mhz": {"design__die__area": 1047250, "design__instance__area__stdcell": 749674},
+  "fft64-8bit-60mhz": {"design__die__area": 443001, "design__instance__area__stdcell": 298743},
+  "fft64-20bit-50mhz": {"design__die__area": 1397020, "design__instance__area__stdcell": 989076},
+  "fft256-55mhz": {"design__die__area": 1989350, "design__instance__area__stdcell": 1365250},
+  "fft64-12bit-60mhz": {"design__die__area": 718240, "design__instance__area__stdcell": 486331},
+  "fft64-natural-60mhz": {"design__die__area": 1236120, "design__instance__area__stdcell": 894897},
+  "fft512-50mhz": {"design__die__area": 2988510, "design__instance__area__stdcell": 2008790},
+  "fft1024-50mhz": {"design__die__area": 4208210, "design__instance__area__stdcell": 2889930},
+  "fft1024-sram-50mhz": {"design__die__area": 4707680, "design__instance__area__stdcell": 2087900},
+  "fft128-55mhz": {"design__die__area": 1549470, "design__instance__area__stdcell": 1060060}
 }
