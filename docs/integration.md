@@ -251,7 +251,7 @@ The project's own layouts run at 40 MHz. These clocks gave a clean layout too, w
 
 Slack is what the slowest path has left in the slowest of the nine corners. It changes by up to 1 ns between two similar layouts, because small differences lead the tools to other gates and wires. So if yours misses its clock by a few tenths of a nanosecond, a slightly different clock may already do. The same can help if placement stops because a few cells still overlap.
 
-Above 40 MHz, the generator chooses faster logic and gives every multiplier a second copy of its input registers. That makes a block 7 to 19% larger. At 1024 points it does so only above 50 MHz, because the slowest paths there are long wires. If a sample and a factor have more than 40 bits together, it does so above 35 MHz at every size. A faster clock takes more power. The project repeats the layouts of this table once a month. For any other clock or option, check your own.
+Above 40 MHz, the generator chooses faster logic and gives every multiplier a second copy of its input registers. That makes a block 7 to 19% larger. At 1024 points it does so only above 50 MHz, because the slowest paths there are long wires. If a sample and a factor have more than 40 bits together, it does so above 35 MHz at every size. A faster clock takes more power. The project repeats the layouts of this table once a month. For any other clock or option, check your own. The generator warns you if a clock is faster than those in the table.
 
 ### What comes out
 

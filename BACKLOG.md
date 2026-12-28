@@ -5,7 +5,6 @@ The builder agent takes the first item under "Ready". Reorder the list to change
 ## Ready
 
 1. **Get past a placement that stops because a few cells still overlap.** That happened to two layouts of 1024 points in natural order at 50 MHz. The legalizer moves cells only a short way, so a dense spot can stay stuck. Done when such a layout gets clean without another clock, as `gf180fft.reroute` does it for antenna errors, or when the guide says why it can't be.
-2. **Say so when a clock is faster than any that was laid out.** The generator takes every `--clock-mhz`, and the user finds out hours later that the layout misses it. Done when it prints a warning for a clock above those in the guide's table, and a test keeps the two in step.
 
 ## Later, needs the owner first
 
