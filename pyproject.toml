@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "gf180fft"
-version = "1.0.0"
+version = "1.1.0"
 description = "Generate streaming FFTs in Verilog for GlobalFoundries' 180 nm process, GF180MCU"
 readme = "README.md"
 license = "Apache-2.0"

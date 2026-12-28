@@ -5,18 +5,22 @@
 
 LAYOUTS holds a folder NAME-layout for each design, as the layout jobs upload
 them. OUTPUT gets a NAME.zip for each, with the files that docs/integration.md
-describes under "What comes out", and notes.md with a table of the results.
+describes under "What comes out", and notes.md with a table of the results and
+the changes since the last release, from CHANGELOG.md.
 """
 
 import argparse
 import json
+import re
+import tomllib
 import zipfile
 from pathlib import Path
 
 PACKED = ("gds", "lef", "vh", "nl", "pnl", "spef", "sdf", "lib", "metrics.json", "power.json")
 # Only a block inside a chip needs an outline with pins, and scripts/power.py takes only an FFT.
 CHIP_LACKS = ("lef", "power.json")
-LICENSE = Path(__file__).parents[1] / "LICENSE"
+ROOT = Path(__file__).parents[1]
+LICENSE = ROOT / "LICENSE"
 COLUMNS = {
     "Area (mm²)": ("design__die__area", 1e-6),
     "Cells (mm²)": ("design__instance__area__stdcell", 1e-6),
@@ -40,6 +44,13 @@ def pack(final, archive):
         packed.write(LICENSE, Path(archive.stem) / "LICENSE")
 
 
+def changes():
+    """Return what CHANGELOG.md says about the generator's version. A version without a section is an error."""
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+    sections = re.split(r"^## (.+)\n", (ROOT / "CHANGELOG.md").read_text(), flags=re.M)
+    return dict(zip(sections[1::2], sections[2::2]))[version].strip()
+
+
 def notes(results):
     """Return Markdown with one row for each design in {name: metrics and power}, the smallest first."""
     rows = [("Design", *COLUMNS), ("---",) * (1 + len(COLUMNS))]
@@ -47,6 +58,12 @@ def notes(results):
         rows.append((name, *(f"{values[key] * scale:.2f}" if key in values else "" for key, scale in COLUMNS.values())))
     table = "\n".join(f"| {' | '.join(row)} |" for row in rows)
     return f"""\
+## What's new
+
+{changes()}
+
+## What's in it
+
 The `.whl` file is the generator. `pip install` it to get the `gf180fft` command.
 Each `.zip` file holds one of these layouts.
 

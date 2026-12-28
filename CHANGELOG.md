@@ -1,0 +1,16 @@
+# Changes
+
+The release notes repeat the section of their version. The README has the results of the latest layouts, and the [integration guide](docs/integration.md) the clock of each size.
+
+## 1.1.0
+
+The ports, the latency and the results of every FFT are the same as in 1.0.0. At 40 MHz, the blocks keep their size within 1%.
+
+- **Faster clocks.** 128 points and 64 points in natural order now reach 60 MHz, 256 and 512 points 55 MHz, and 1024 points in natural order 45 MHz. Each is 5 MHz more than before. The other sizes keep their clock, and 64 points at 60 MHz have 1.4 ns to spare instead of 0.3. Above 40 MHz, blocks are up to 19% larger than at 40 MHz.
+- **More hold slack.** Every layout has at least 0.16 ns in the worst corner. At 40 MHz, the least was 0.11 ns before. The cells take up to 4% more area for it.
+- **A power estimate before the layout.** `summary.json` has `estimated_power_mw`, with and without samples.
+- **A cure for antenna errors that the layout tools leave behind.** `python3 -m gf180fft.reroute` prints the options for a second run, which routes only the wires in question again.
+
+## 1.0.0
+
+The first release: forward and inverse FFTs of 16 to 1024 points, with ready/valid handshakes, for the 5 V cells of GF180MCU.
