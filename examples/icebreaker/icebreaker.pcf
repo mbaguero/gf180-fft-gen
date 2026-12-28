@@ -1,0 +1,5 @@
+# Pins of the iCEBreaker board. The clock is 12 MHz, and the button and LEDs are active low.
+set_io CLK    35
+set_io BTN_N  10
+set_io LEDR_N 11
+set_io LEDG_N 37

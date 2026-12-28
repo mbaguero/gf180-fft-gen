@@ -13,6 +13,7 @@ The ports, the latency and the results of every FFT are the same as in 1.0.0. At
 - **A proof that a finished netlist does the same as its Verilog.** `python3 -m gf180fft.prove` compares every register and output, for all samples. The project runs it on each of its layouts, and all 13 FFTs of release 1.0.0 pass, as does the example chip.
 - **A way past placements that stop because cells overlap.** `python3 -m gf180fft.nudge` prints the options for a second run, which starts at that step.
 - **A warning for clocks that no layout has met so far.**
+- **A test on real hardware.** [examples/icebreaker](examples/icebreaker/README.md) runs a 64-point FFT on the iCEBreaker FPGA board, which checks a million frames by itself.
 
 ## 1.0.0
 

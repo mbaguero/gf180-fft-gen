@@ -13,5 +13,4 @@ The builder agent takes the first item under "Ready". Reorder the list to change
 - Leave out registers that a 40 MHz clock doesn't need. That saves about 5% at 64 points, but leaves less slack.
 - Add a mode with one butterfly and one memory, for slow signals. It takes far less area and many more clocks.
 - Generate FFTs of 2048 and 4096 points. There, SRAM should take less area than latches.
-- Run the FFT on an FPGA board with a test that checks itself. The plan has it as an optional milestone.
 - Add scan chains, so that a tester can find chips with a broken gate. That takes extra pins and some area.
