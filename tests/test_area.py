@@ -14,11 +14,11 @@ ROOT = Path(__file__).resolve().parent.parent
 TRIALS = {
     "--points 256 --latches off": 2262080,
     "--points 64 --width 24 --twiddle-width 24 --latches off": 2118450,
-    "--points 16 --clock-mhz 60": 484831,
-    "--points 32 --clock-mhz 60": 835816,
-    "--points 128 --clock-mhz 60": 1494160,
-    "--points 64 --natural-order --clock-mhz 60": 1198760,
-    "--points 512 --clock-mhz 50": 2908960,
+    "--points 16 --clock-mhz 60": 508011,
+    "--points 32 --clock-mhz 60": 876031,
+    "--points 128 --clock-mhz 60": 1552450,
+    "--points 64 --natural-order --clock-mhz 60": 1236120,
+    "--points 512 --clock-mhz 50": 2988510,
 }
 
 

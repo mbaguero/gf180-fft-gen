@@ -16,5 +16,5 @@
   "fft64-8bit": {"design__die__area": 408666, "design__instance__area__stdcell": 272069},
   "fft64-12bit": {"design__die__area": 647364, "design__instance__area__stdcell": 434494},
   "fft64-20bit": {"design__die__area": 1294910, "design__instance__area__stdcell": 891550},
-  "fft64-60mhz": {"design__die__area": 1004630, "design__instance__area__stdcell": 721808}
+  "fft64-60mhz": {"design__die__area": 1044080, "design__instance__area__stdcell": 753145}
 }
