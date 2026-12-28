@@ -4,8 +4,9 @@ The builder agent takes the first item under "Ready". Reorder the list to change
 
 ## Ready
 
-1. **Give 1024 points in natural order more hold slack.** Their layouts are clean, but only 0.04 to 0.05 ns are left in the worst corner, while every other size has at least 0.07 ns. Done when both have at least 0.1 ns, with and without SRAM, and no block grows by more than 1%.
-2. **Lay out 1024 points in natural order at 50 MHz.** Placement stops there with a few cells that still overlap after the last timing repair. Done when the layout is clean, or when the guide says why it can't be.
+1. **Prepare release 1.1.0.** Since 1.0.0, clocks went up by as much as 5 MHz, hold slack grew at every size, and layouts with antenna errors can be cured. Done when the version and the release notes are ready, and the owner only has to publish it.
+2. **Get past a placement that stops because a few cells still overlap.** That happened to two layouts of 1024 points in natural order at 50 MHz. The legalizer moves cells only a short way, so a dense spot can stay stuck. Done when such a layout gets clean without another clock, as `gf180fft.reroute` does it for antenna errors, or when the guide says why it can't be.
+3. **Say so when a clock is faster than any that was laid out.** The generator takes every `--clock-mhz`, and the user finds out hours later that the layout misses it. Done when it prints a warning for a clock above those in the guide's table, and a test keeps the two in step.
 
 ## Later, needs the owner first
 

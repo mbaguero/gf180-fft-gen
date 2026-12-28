@@ -34,5 +34,6 @@ jobs:
           {"name": "fft256-55mhz", "options": "--points 256 --clock-mhz 55"},
           {"name": "fft512-55mhz", "options": "--points 512 --clock-mhz 55"},
           {"name": "fft1024-50mhz", "options": "--points 1024 --clock-mhz 50"},
+          {"name": "fft1024-natural-45mhz", "options": "--points 1024 --natural-order --clock-mhz 45"},
           {"name": "fft1024-sram-50mhz", "options": "--points 1024 --sram 512 --clock-mhz 50"}
         ]
