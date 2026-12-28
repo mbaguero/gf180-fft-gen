@@ -4,8 +4,7 @@ The builder agent takes the first item under "Ready". Reorder the list to change
 
 ## Ready
 
-1. **Prove that a finished netlist does the same as its Verilog.** Today each finished netlist is simulated with real delays, which covers only the frames that are sent. LibreLane can compare the two with a proof instead (its step `Yosys.EQY`). Clock gates and latches may be a problem, so start with the multiplier and 16 points of 8 bits. Done when the nightly run proves at least one FFT, or when the guide says why that can't be done.
-2. **Try natural order with SRAM above 40 MHz.** It is the only design in the guide without a faster clock. Done when the guide's table has its fastest clean clock and the monthly run builds it.
+1. **Try natural order with SRAM above 40 MHz.** It is the only design in the guide without a faster clock. Done when the guide's table has its fastest clean clock and the monthly run builds it.
 
 ## Later, needs the owner first
 

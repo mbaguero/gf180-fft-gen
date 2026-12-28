@@ -137,6 +137,20 @@ PDK_ROOT=<folder with gf180mcuD> FFT_FOLDER=build/fft64 FFT_NETLIST=build/fft64/
   python3 -m pytest tests/test_delays.py -k finished
 ```
 
+## Prove the netlist
+
+A simulation only covers the samples that it sends. A proof covers all of them. This one compares the netlist of a [finished layout](#what-comes-out) with the Verilog it was made from:
+
+```
+pip install yowasp-yosys
+python3 -m gf180fft.prove build/fft64 build/fft64/runs/local/final/nl/fft64.nl.v \
+  <folder with gf180mcuD>/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu7t5v0/lib/gf180mcu_fd_sc_mcu7t5v0__tt_025C_5v00.lib
+```
+
+It takes about half a minute for 64 points, and 2 minutes for 1024. The last line says that both do the same, or the program names the registers and outputs that differ. It works for every FFT from this generator, with latches and clock gates, and also with SRAM, where it checks everything that goes into the macros.
+
+The proof relies on what the foundry's library says about each cell. It ignores time, so it doesn't replace the timing checks or the simulation with real delays.
+
 ## Example
 
 [examples/fft_autoflush.v](../examples/fft_autoflush.v) follows all of these rules. It wraps a 64-point FFT and has the same ports, plus one that says which frequency each result belongs to. When the sender pauses after a frame, it flushes the FFT in the second way, so the last results come out by themselves. It also takes its reset from a pin.

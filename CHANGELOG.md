@@ -10,6 +10,7 @@ The ports, the latency and the results of every FFT are the same as in 1.0.0. At
 - **More hold slack.** Every layout has at least 0.16 ns in the worst corner. At 40 MHz, the least was 0.11 ns before. The cells take up to 4% more area for it.
 - **A power estimate before the layout.** `summary.json` has `estimated_power_mw`, with and without samples.
 - **A cure for antenna errors that the layout tools leave behind.** `python3 -m gf180fft.reroute` prints the options for a second run, which routes only the wires in question again.
+- **A proof that a finished netlist does the same as its Verilog.** `python3 -m gf180fft.prove` compares every register and output, for all samples. The project runs it on each of its layouts.
 - **A way past placements that stop because cells overlap.** `python3 -m gf180fft.nudge` prints the options for a second run, which starts at that step.
 - **A warning for clocks that no layout has met so far.**
 

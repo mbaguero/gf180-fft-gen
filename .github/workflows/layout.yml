@@ -139,7 +139,14 @@ jobs:
         run: |
           version=$(python3 -c 'from librelane.common.misc import get_ciel_pdk_hash; print(get_ciel_pdk_hash("gf180mcuD"))')
           python3 -m ciel enable --pdk-root "$PDK_ROOT" --pdk-family gf180mcu "$version"
+      - name: Prove that the finished netlist does the same as the Verilog
+        run: |
+          set -o pipefail
+          python3 -m gf180fft.prove "$FOLDER" "$FOLDER"/runs/ci/final/nl/*.nl.v \
+            "$PDK_ROOT"/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu7t5v0/lib/gf180mcu_fd_sc_mcu7t5v0__tt_025C_5v00.lib |
+            tee -a "$GITHUB_STEP_SUMMARY"
       - name: Simulate the finished netlist
+        if: ${{ !cancelled() }} # also if the proof fails
         run: |
           netlist=$(ls "$FOLDER"/runs/ci/final/nl/*.nl.v)
           if [ -n "$OPTIONS" ]; then
