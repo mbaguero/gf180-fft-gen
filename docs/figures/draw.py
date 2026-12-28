@@ -696,8 +696,8 @@ def draw_progress():
     figure = plt.figure(figsize=(WIDTH, bars + above))
     panels = (
         ("block (mm²)", lambda layout: layout["block_um2"] / 1e6, "{:.2f}", (0, 2.9), 0.325),
-        ("setup slack (ns)", lambda layout: layout["setup_ns"], "{:+.2f}", (-1.5, 3.4), 0.56),
-        ("hold slack (ns)", lambda layout: layout["hold_ns"], "{:+.2f}", (0, 0.26), 0.8),
+        ("setup slack (ns)", lambda layout: layout["setup_ns"], "{:+.2f}", (-1.5, 3.8), 0.56),
+        ("hold slack (ns)", lambda layout: layout["hold_ns"], "{:+.2f}", (0, 0.42), 0.8),
     )
     for title, value, form, limits, left in panels:
         axes = figure.add_axes((left, 0, 0.18, bars / (bars + above)), xlim=limits, ylim=(len(history) - 0.5, -0.5))
