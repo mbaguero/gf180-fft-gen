@@ -44,7 +44,7 @@ def cell_area(config, lines, fast=False):
     factors are fitted to layouts of 16 to 1024 points, and of 64 points with 8 to
     24 bits. The result is within 5% of each of them.
     """
-    return sum(delay_area(line) for line in lines) + logic_area(config) * (1.11 if fast else 1)
+    return sum(delay_area(line) for line in lines) + logic_area(config) * (1.21 if fast else 1)
 
 
 def floorplan(config, lines, macros, fast=False):

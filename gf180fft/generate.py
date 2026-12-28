@@ -330,7 +330,7 @@ def synthesis_script(clock_mhz, fast):
 
     With `fast`, they look for short paths first and save area where there is time
     left. The logic takes about a tenth more area, and its slowest path is about a fifth
-    shorter.
+    shorter. The multipliers' second registers come on top of that.
     """
     time = f"{SYNTHESIS_SHARE * 1e6 / clock_mhz:.0f}"  # ps
     if fast:

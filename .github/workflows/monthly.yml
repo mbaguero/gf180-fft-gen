@@ -30,7 +30,7 @@ jobs:
           {"name": "fft64-8bit-60mhz", "options": "--points 64 --width 8 --twiddle-width 8 --clock-mhz 60"},
           {"name": "fft64-12bit-60mhz", "options": "--points 64 --width 12 --twiddle-width 12 --clock-mhz 60"},
           {"name": "fft64-20bit-50mhz", "options": "--points 64 --width 20 --twiddle-width 20 --clock-mhz 50"},
-          {"name": "fft128-55mhz", "options": "--points 128 --clock-mhz 55"},
+          {"name": "fft128-60mhz", "options": "--points 128 --clock-mhz 60"},
           {"name": "fft256-55mhz", "options": "--points 256 --clock-mhz 55"},
           {"name": "fft512-50mhz", "options": "--points 512 --clock-mhz 50"},
           {"name": "fft1024-50mhz", "options": "--points 1024 --clock-mhz 50"},

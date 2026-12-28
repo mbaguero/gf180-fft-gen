@@ -20,7 +20,7 @@ def estimate(config, lines, clock_mhz, fast=False):
     # One of flip-flops shifts all of its words, and one in SRAM reads or writes the macros.
     busy = (
         353
-        + (0.0115 if fast else 0.0097) * logic_area(config)
+        + (0.0119 if fast else 0.0097) * logic_area(config)
         + 1.02 * sum(bits * parts for bits, parts in latches)
         + 1.35 * sum(line.samples * line.bits for line in flip_flops)
         + 248 * sram_bits
