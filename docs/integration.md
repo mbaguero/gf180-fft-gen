@@ -226,7 +226,7 @@ About one layout in fifty ends with a message such as `1 KLayout antenna errors 
 python3 -m gf180fft.reroute build/fft64/runs/local
 ```
 
-This blocks a small area on the way of each such wire, near its gate, so that the router has to change to another layer there. It prints the options for a second run, which keeps every cell in its place and routes only what the areas touch. All checks run again, in `runs/local-rerouted`.
+This blocks a small area on the way of each such wire, near its gate, so that the router has to change to a higher layer there. It prints the options for a second run, which keeps every cell in its place and routes only what the areas touch. All checks run again, in `runs/local-rerouted`.
 
 ### Faster clocks
 
