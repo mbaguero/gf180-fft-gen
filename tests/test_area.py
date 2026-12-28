@@ -15,6 +15,7 @@ TRIALS = {
     "--points 256 --latches off": 2262080,
     "--points 64 --width 24 --twiddle-width 24 --latches off": 2118450,
     "--points 64 --clock-mhz 65": 1075630,
+    "--points 1024 --clock-mhz 55": 4485740,
     "--points 64 --width 20 --twiddle-width 20 --clock-mhz 45": 1395110,
 }
 

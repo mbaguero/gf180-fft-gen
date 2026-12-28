@@ -245,12 +245,12 @@ The project's own layouts run at 40 MHz. These clocks gave a clean layout too, w
 | 128 | 60 MHz | 1.45 ns | 1.59 mm² | 505 mW | 65 MHz misses by 0.10 ns |
 | 256 | 55 MHz | 1.48 ns | 2.02 mm² | 522 mW | 60 MHz misses by 0.09 ns |
 | 512 | 55 MHz | 1.44 ns | 3.04 mm² | 663 mW | |
-| 1024 | 50 MHz | 1.35 ns | 4.23 mm² | 646 mW | {1024} |
-| 1024, SRAM | 50 MHz | 0.99 ns | 4.71 mm² | 977 mW | 55 MHz misses by 0.15 ns |
+| 1024 | 50 MHz | 1.35 ns | 4.23 mm² | 646 mW | 55 MHz has 0.56 ns left |
+| 1024, SRAM | 50 MHz | 0.99 ns | 4.71 mm² | 977 mW | |
 
 Slack is what the slowest path has left in the slowest of the nine corners. It changes by up to 1 ns between two similar layouts, because small differences lead the tools to other gates and wires. So if yours misses its clock by a few tenths of a nanosecond, a slightly different clock may already do.
 
-Above 40 MHz, the generator chooses faster logic and gives every multiplier a second copy of its input registers. That makes a block 8 to 19% larger. At 1024 points it does so only above 50 MHz, because the slowest paths there are long wires. If a sample and a factor have more than 40 bits together, it does so above 35 MHz at every size. A faster clock takes more power. The project repeats the layouts of this table once a month. For any other clock or option, check your own.
+Above 40 MHz, the generator chooses faster logic and gives every multiplier a second copy of its input registers. That makes a block 7 to 19% larger. At 1024 points it does so only above 50 MHz, because the slowest paths there are long wires. If a sample and a factor have more than 40 bits together, it does so above 35 MHz at every size. A faster clock takes more power. The project repeats the layouts of this table once a month. For any other clock or option, check your own.
 
 ### What comes out
 
