@@ -4,6 +4,7 @@ import json
 import shutil
 from pathlib import Path
 
+from gf180fft import power
 from gf180fft.accuracy import signal_to_noise_db
 from gf180fft.area import ASPECT_RATIO, floorplan, utilization
 from gf180fft.latches import CLOCK_GATE
@@ -87,15 +88,17 @@ def delay_lines(config, sram="auto", latches="auto"):
     ]
 
 
-def cost(config, stage_lines, reorder_lines, fast):
-    """Estimate the area, and count the multipliers and delay lines.
+def cost(config, stage_lines, reorder_lines, clock_mhz, fast):
+    """Estimate the area and the power, and count the multipliers and delay lines.
 
     The counts leave out the twiddle tables and other registers.
     """
     macros = macro_instances(stage_lines + reorder_lines)
     _, width, height = floorplan(config, stage_lines + reorder_lines, macros, fast)
+    busy, idle = power.estimate(config, stage_lines + reorder_lines, clock_mhz, fast)
     return {
         "estimated_area_mm2": round(width * height / 1e6, 2),
+        "estimated_power_mw": {"busy": round(busy), "idle": round(idle, 1)},
         "complex_multipliers": sum(stage[0] == "rotator" for stage in plan_stages(config.points)),
         "stage_delay_samples": [line.samples for line in stage_lines],
         "stage_delay_storage": [line.storage for line in stage_lines],
@@ -606,7 +609,7 @@ def generate(config: Config, output, clock_mhz=40.0, sram="auto", latches="auto"
         "scaling": f"1/{config.points}",
         "snr_db": round(signal_to_noise_db(config), 1),
         "latency_clocks": latency(config),
-        **cost(config, stage_lines, reorder_lines, fast),
+        **cost(config, stage_lines, reorder_lines, clock_mhz, fast),
         "clock_mhz": clock_mhz,
     }
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")

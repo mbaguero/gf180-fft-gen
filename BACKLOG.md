@@ -6,7 +6,6 @@ The builder agent takes the first item under "Ready". Reorder the list to change
 
 1. **Fix the antenna errors that keep coming back.** Now and then, one long Metal2 wire on a small gate breaks the antenna rule, and every repair round puts its diode where it doesn't help. Done when a layout that is stuck this way becomes clean without changing its placement.
 2. **Shorten the way into the longest delay lines.** At 1024 points and 50 MHz, the slowest path has no logic at all. It is the wire from the first register of the 512-sample line to its latches, through nine buffers. Done when 1024 points have at least 1 ns to spare at 50 MHz in the default order, and no block grows by more than 1%.
-3. **Estimate the power before the layout.** `summary.json` has an estimate of the area, but the power is only known after hours of layout and simulation. Done when it also has the busy and idle power at the chosen clock, each within 15% of `scripts/power.py` for every recorded layout.
 
 ## Later, needs the owner first
 

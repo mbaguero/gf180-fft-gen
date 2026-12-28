@@ -177,7 +177,7 @@ If you lay out the FFT together with your logic, these values apply to the pins 
 | --- | --- |
 | `rtl/` | The Verilog, for simulation and synthesis |
 | `test/` | A testbench and its data, to [simulate the FFT](#simulate-the-fft) |
-| `summary.json` | The latency, the scaling, the accuracy and what the design costs, with an estimate of its area. No tool needs it |
+| `summary.json` | The latency, the scaling, the accuracy and what the design costs, with estimates of its area and power. No tool needs it |
 | `config.yaml` | LibreLane settings that lay out the FFT as a block of its own. Its comments give the reasons |
 | `fft64.sdc` | The timing constraints. `config.yaml` points to it |
 | `synthesis.abc` | How to turn the logic into gates. `config.yaml` points to it |
@@ -185,7 +185,9 @@ If you lay out the FFT together with your logic, these values apply to the pins 
 | `pdn.tcl` | Only with [SRAM](../README.md#sram): the power grid, joined to the macros. `config.yaml` points to it |
 | `stubs/` | Only with SRAM: stand-ins for the macros, for lint, simulation and synthesis. A layout doesn't use them |
 
-The area is an estimate of the finished block, in `estimated_area_mm2`. It holds for the default clock and the settings in `config.yaml`, and was within 10% of every layout so far.
+The area is an estimate of the finished block, in `estimated_area_mm2`. It holds for the settings in `config.yaml`, and was within 10% of every layout so far.
+
+`estimated_power_mw` is the power at the chosen clock, for a typical chip at 5 V and 25 °C. `busy` is with a random sample on every clock, and `idle` is without samples. Both were within 15% of what [the script for finished layouts](#power) gives, which leaves out glitches, so expect the real power to be somewhat higher.
 
 ### Latches
 

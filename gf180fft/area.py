@@ -29,6 +29,14 @@ def utilization(lines):
     return 0.5 if needs_space else 0.58
 
 
+def logic_area(config):
+    """Estimate the area of the logic in um2: all cells but those of the delay lines."""
+    rotators = (config.stages - 1) // 2
+    return 1260 * config.stages * config.width + rotators * (
+        353 * config.width * config.twiddle_width + 1100 * (config.width + config.twiddle_width)
+    )
+
+
 def cell_area(config, lines, fast=False):
     """Estimate the area of the synthesized cells in um2. `lines` are the design's delay lines.
 
@@ -36,11 +44,7 @@ def cell_area(config, lines, fast=False):
     factors are fitted to layouts of 16 to 1024 points, and of 64 points with 8 to
     24 bits. The result is within 5% of each of them.
     """
-    rotators = (config.stages - 1) // 2
-    logic = 1260 * config.stages * config.width + rotators * (
-        353 * config.width * config.twiddle_width + 1100 * (config.width + config.twiddle_width)
-    )
-    return sum(delay_area(line) for line in lines) + logic * (1.11 if fast else 1)
+    return sum(delay_area(line) for line in lines) + logic_area(config) * (1.11 if fast else 1)
 
 
 def floorplan(config, lines, macros, fast=False):
