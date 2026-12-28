@@ -18,7 +18,8 @@ import json
 import re
 from pathlib import Path
 
-NEAR = 40  # um of wire that stay with the gate
+NEAR = 40  # um of wire that stay with the gate, if possible
+DISTANCES = range(20, 81, 2)  # um. The rule allows about 146 um at the smallest gate.
 CELL = 25  # um. No cell is wider, so a wire to its gate ends within this distance from its corner.
 WIDTH, LENGTH = 6, 0.6  # um across and along the wire. The router needs room to change layers on both sides.
 NUMBER = r"-?\d+"
@@ -105,11 +106,27 @@ def longest_way(piece, start):
     return max(ways.values())
 
 
+def pin_accesses(layout, layer):
+    """Return the points where wires on a layer end in a via to the layer below. On Metal2, those lead to pins."""
+    cut = f"Via{int(layer.removeprefix('Metal')) - 1}_"
+    return [(int(x), int(y)) for x, y in re.findall(rf"\( (\d+) (\d+) \) {cut}", layout)]
+
+
+def place(way, distance):
+    """Return the point at a distance along the way, and whether the wire is vertical there."""
+    for start, end in zip(way, way[1:]):
+        if distance <= length(start, end):
+            break
+        distance -= length(start, end)
+    part = distance / length(start, end)
+    return [a + part * (b - a) for a, b in zip(start, end)], start[0] == end[0]
+
+
 def blocked_area(layout, net, cell, layer):
     """Return the area to block, as (layer, left, bottom, right, top) in um."""
     unit = int(re.search(r"UNITS DISTANCE MICRONS (\d+)", layout)[1])
-    place = re.search(rf"^\s*- {re.escape(cell)} [^;]*?\+ (?:PLACED|FIXED) \( ({NUMBER}) ({NUMBER}) \)", layout, re.M)
-    corner = int(place[1]), int(place[2])
+    found = re.search(rf"^\s*- {re.escape(cell)} [^;]*?\+ (?:PLACED|FIXED) \( ({NUMBER}) ({NUMBER}) \)", layout, re.M)
+    corner = int(found[1]), int(found[2])
 
     # Several pieces of the net may end near the gate, for diodes too. The longest breaks the rule.
     ways = []
@@ -119,15 +136,28 @@ def blocked_area(layout, net, cell, layer):
     if not ways:
         raise ValueError(f"net {net} has no wire on {layer}")
     _, total, way = max(ways, key=lambda each: (not each[0], each[1]))
-    left = min(NEAR * unit, total / 2)
-    for start, end in zip(way, way[1:]):
-        if left <= length(start, end):
-            break
-        left -= length(start, end)
-    x, y = (a + left / length(start, end) * (b - a) for a, b in zip(start, end))
-    across, along = WIDTH * unit / 2, LENGTH * unit / 2
-    half_x, half_y = (across, along) if start[0] == end[0] else (along, across)
-    return (layer, *(round(value / unit, 3) for value in (x - half_x, y - half_y, x + half_x, y + half_y)))
+
+    # An area over another cell's pin would leave the router no way to that pin, and
+    # one on a short piece to the side of the wire would be easy to avoid.
+    accesses = pin_accesses(layout, layer)
+    vertical = int(layer.removeprefix("Metal")) % 2 == 0  # the direction of long wires on this layer
+    half_x, half_y = (size * unit / 2 for size in ((WIDTH, LENGTH) if vertical else (LENGTH, WIDTH)))
+    choices = []
+    for distance in sorted(DISTANCES, key=lambda distance: abs(distance - NEAR)):
+        (x, y), upright = place(way, min(distance * unit, total / 2))
+        hidden = sum(abs(a - x) <= half_x + unit and abs(b - y) <= half_y + unit for a, b in accesses)
+        choices.append((upright != vertical, hidden, (x - half_x, y - half_y, x + half_x, y + half_y)))
+    *_, area = min(choices, key=lambda choice: choice[:2])
+    return (layer, *(round(value / unit, 3) for value in area))
+
+
+def block(settings, areas):
+    """Add areas to the ones that the settings already block. With SRAM, those cover Metal5."""
+    added = ", ".join(f"[{', '.join(map(str, area))}]" for area in areas)
+    old = re.search(r"^ROUTING_OBSTRUCTIONS: \[(.*)\]$", settings, re.M)
+    if old:
+        return settings.replace(old[0], f"ROUTING_OBSTRUCTIONS: [{old[1]}, {added}]")
+    return f"{settings}\n# Written by gf180fft.reroute\nROUTING_OBSTRUCTIONS: [{added}]\n"
 
 
 def latest(run, step):
@@ -146,8 +176,7 @@ def main():
 
     found = errors((latest(run, "openroad-checkantennas-1") / "reports" / "antenna.rpt").read_text())
     if not found:
-        print("No antenna errors, so there is nothing to route again.")
-        return
+        raise SystemExit("The layout has no antenna errors, so new routes don't help.")
     state = latest(run, "odb-removeroutingobstructions") / "state_out.json"
     layout = Path(json.loads(state.read_text())["def"]).read_text()
     areas = [blocked_area(layout, *error) for error in found]
@@ -155,8 +184,7 @@ def main():
     if settings.count(LAST_REPAIR) != 1:
         raise SystemExit(f"{folder / 'config.yaml'} doesn't have the steps that gf180fft writes")
     settings = settings.replace(LAST_REPAIR, LAST_REPAIR + STEPS)
-    settings += "\n# Written by gf180fft.reroute\nROUTING_OBSTRUCTIONS:\n" + "".join(f"- {json.dumps(area)}\n" for area in areas)
-    (folder / "reroute.yaml").write_text(settings)
+    (folder / "reroute.yaml").write_text(block(settings, areas))
     for (net, cell, layer), area in zip(found, areas):
         print(f"{net} on {layer}, gate {cell}: blocks {area[1:]} um")
     print(f"""\

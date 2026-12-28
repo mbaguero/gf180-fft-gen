@@ -79,6 +79,16 @@ def test_area_follows_the_wire_around_corners():
     assert reroute.blocked_area(layout, "net1364", "_59951_", "Metal2") == ("Metal2", 774.56, 586.62, 780.56, 587.22)
 
 
+def test_area_leaves_the_pins_of_other_cells_free():
+    # A via to a pin, 40 um from the gate and 2 um beside the wire. The next place to try is 2 um closer to the gate.
+    pin = "NEW Metal1 ( 1556880 1171600 ) Via1_VV"
+    layout = LAYOUT.replace("NEW Metal2 ( 1551760 942480 ) Via2_VV", f"{pin}\n      NEW Metal2 ( 1551760 942480 ) Via2_VV")
+    assert reroute.blocked_area(layout, "net1364", "_59951_", "Metal2") == ("Metal2", 773.44, 587.5, 779.44, 588.1)
+    # A via to the layer above doesn't lead to a pin.
+    layout = layout.replace(pin, pin.replace("Via1", "Via2"))
+    assert reroute.blocked_area(layout, "net1364", "_59951_", "Metal2") == ("Metal2", 773.44, 585.5, 779.44, 586.1)
+
+
 def test_short_wire_is_cut_in_the_middle():
     layout = LAYOUT.replace("( 400000 * )", "( 60000 * )")
     assert reroute.blocked_area(layout, r"y\[0\]", r"u_a.g\[3\]", "Metal3") == ("Metal3", 14.7, -2.5, 15.3, 3.5)
@@ -126,9 +136,19 @@ def test_settings_get_the_areas_and_two_steps(run, monkeypatch, capsys):
     assert command.endswith("55-odb-removeroutingobstructions/state_out.json")
 
 
-def test_clean_layout_needs_nothing(run, monkeypatch, capsys):
+def test_areas_that_a_design_with_sram_blocks_stay_blocked(tmp_path):
+    generate(Config(1024), tmp_path, sram=512)
+    settings = (tmp_path / "config.yaml").read_text()
+    old = yaml.safe_load(settings)
+    new = yaml.safe_load(reroute.block(settings, [("Metal2", 1, 2, 3.5, 4)]))
+    assert old["ROUTING_OBSTRUCTIONS"][0][0] == "Metal5"
+    assert new.pop("ROUTING_OBSTRUCTIONS") == [*old.pop("ROUTING_OBSTRUCTIONS"), ["Metal2", 1, 2, 3.5, 4]]
+    assert new == old
+
+
+def test_layout_without_antenna_errors_is_left_alone(run, monkeypatch):
     (run / "56-openroad-checkantennas-1" / "reports" / "antenna.rpt").write_text(REPORT.replace(" (VIOLATED)", ""))
     monkeypatch.setattr(sys, "argv", ["reroute", str(run)])
-    reroute.main()
-    assert "nothing to route again" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="has no antenna errors"):
+        reroute.main()
     assert not (run.parent.parent / "reroute.yaml").exists()

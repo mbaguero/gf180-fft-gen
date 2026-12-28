@@ -218,6 +218,16 @@ The last command says whether the layout is clean: timing in every corner, desig
 
 With SRAM, add `--magic build/fft1024/runs/local/*-magic-drc/reports/drc.magic.rpt`. Magic is one of the two tools that check the design rules. Its rules don't fit the inside of the foundry's macros, so it finds thousands of errors there, and this leaves out only those. The other tool, KLayout, uses the foundry's own rules and accepts the macros.
 
+#### Antenna errors
+
+About one layout in fifty ends with a message such as `1 KLayout antenna errors found`. A wire on one layer is then so long that it can damage a gate while the chip is made, and LibreLane has no more places for a diode that protects it. You don't have to start again:
+
+```
+python3 -m gf180fft.reroute build/fft64/runs/local
+```
+
+This blocks a small area on the way of each such wire, near its gate, so that the router has to change to another layer there. It prints the options for a second run, which keeps every cell in its place and routes only what the areas touch. All checks run again, in `runs/local-rerouted`.
+
 ### Faster clocks
 
 The project's own layouts run at 40 MHz. These clocks gave a clean layout too, with nothing changed but `--clock-mhz`:
