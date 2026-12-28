@@ -41,7 +41,7 @@ def synthesize(folder, netlist):
     if (folder / "clock_gate.v").exists():
         files += ["clock_gate.v"]
     prove.yosys(folder, (
-        f"read_verilog gate_box.v {' '.join(files)}; synth -flatten -nordff -top {settings['DESIGN_NAME']}; opt_dff; "
+        f"read_verilog gate_box.v {' '.join(files)}; synth -flatten -top {settings['DESIGN_NAME']}; opt_dff; "
         f"clockgate -min_net_size 8 -pos {CELLS}icgtp_4 E:CLK:Q -tie_lo TE; "
         "dfflegalize -cell $_DFF_P_ x -cell $_DLATCH_P_ x; dfflibmap -liberty cells.lib; abc -liberty cells.lib; "
         f"hilomap -locell {CELLS}tiel_1 ZN; opt_clean -purge; splitnets; write_verilog -noattr -noexpr {netlist.name}"
@@ -111,14 +111,64 @@ def test_faults_are_found(design, tmp_path, fault):
     assert problems and all(problem.endswith(" differs.") for problem in problems)
 
 
-def test_rare_faults_are_found_by_the_proof(design, tmp_path, monkeypatch):
-    """A difference that random states miss is still found."""
+def test_abc_finds_faults_that_random_states_miss(design, tmp_path, monkeypatch):
     folder, netlist = design
     broken = tmp_path / "broken.v"
     broken.write_text(FAULTS["another gate"](netlist.read_text()))
-    monkeypatch.setattr(prove, "differences", lambda pairing, pairs: [])
+    monkeypatch.setattr(prove, "differs", lambda *values: lambda first, second: False)
+    monkeypatch.setattr(prove, "MOST_VARIABLES", -1)
     problems, _ = prove.prove(folder, broken, folder / "cells.lib")
     assert problems and all(problem.endswith(" differs.") for problem in problems)
+
+
+SMALL = """
+module small (input clk, input [15:0] i, output reg rare, output never, output reg twin, output other, output [3:0] value);
+    localparam [31:0] TABLE = 32'h9c3e_61d7;
+    always @(posedge clk) begin
+        rare <= &i;  // for one of 65,536 values
+        twin <= ^i;
+    end
+"""
+WRITTEN = SMALL + """
+    reg constant, inverse;
+    reg [2:0] place;
+    assign never = constant, other = ~inverse, value = TABLE >> {place, 2'b00};
+    always @(posedge clk) begin
+        constant <= 1'b0;
+        inverse <= ~^i;
+        place <= i[2:0];
+    end
+endmodule
+"""
+SYNTHESIZED = SMALL + """
+    reg [3:0] stored;
+    assign never = 1'b0, other = twin, value = stored;
+    always @(posedge clk) stored <= TABLE >> {i[2:0], 2'b00};
+endmodule
+"""
+
+
+@pytest.fixture
+def small(tmp_path):
+    """A small design, and a netlist that does the same with other registers."""
+    (tmp_path / "config.yaml").write_text("DESIGN_NAME: small\nVERILOG_FILES:\n- dir::small.v\n")
+    (tmp_path / "small.v").write_text(SYNTHESIZED)
+    synthesize(tmp_path, tmp_path / "small.nl.v")
+    (tmp_path / "small.v").write_text(WRITTEN)
+    return tmp_path
+
+
+def test_synthesis_may_merge_and_move_registers(small):
+    problems, number = prove.prove(small, small / "small.nl.v", small / "cells.lib")
+    assert not problems and number == 16
+
+
+def test_a_register_that_seldom_changes_is_not_taken_for_a_constant(small):
+    netlist = small / "small.nl.v"
+    text = netlist.read_text()
+    register = next(cell for cell in cells(text, "dffq") if pin(cell, "Q") == "rare")
+    netlist.write_text(change(text, register, r"\.D\(.*?\)(?=[,\n])", ".D(never)"))
+    assert prove.prove(small, netlist, small / "cells.lib")[0] == ["The register rare differs."]
 
 
 @pytest.mark.parametrize("old,new,message", [

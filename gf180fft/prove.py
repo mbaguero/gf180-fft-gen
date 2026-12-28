@@ -11,20 +11,24 @@ of a circuit is what its registers hold: flip-flops and the latches of delay lin
 each register of the netlist belongs to one of the Verilog, and in every state both get
 the same next value and both circuits give the same outputs, then they stay in step
 forever. So this comes down to comparing logic without memory, one function for each
-register and output, which ABC does.
+register and output, most of which ABC compares.
 
 - Which registers belong together is a guess, first from their names and then from what
   they compute. Synthesis also merges registers that always hold the same value or its
-  inverse, and leaves out those that never change. A wrong guess can only make the
-  proof fail, because the comparison covers each of these too.
-- A clock gate that stops the clock counts as part of a register's next value: it keeps
-  the old one. Its enable has to arrive in time, which the timing checks cover.
+  inverse, leaves out those that never change, and moves the registers in front of a
+  table behind it. A wrong guess can only make the proof fail, because the comparison
+  covers each of these too.
+- A clock gate that stops the clock counts as an enable: without it, the register keeps
+  its value. The enable has to arrive in time, which the timing checks cover.
+- Functions of a few variables are compared for all of their values. That covers the
+  multipliers, which are hard for ABC.
 - The Verilog leaves open what a register holds when the power comes on. Registers that
   synthesis merged must then agree, as they do from the first time that they are loaded.
 """
 
 import argparse
 import collections
+import functools
 import itertools
 import json
 import random
@@ -57,10 +61,11 @@ GATES = {
     "$_MUX_": ("ABS", lambda ones, a, b, s: (a & ~s) | (b & s), "1-0 1\n-11 1"),
 }
 
-STATES = 256  # random states to compare before the proof
+MOST_VARIABLES = 20  # to try all of their combinations
+STATES = 1024  # random states to compare before the proof
 ONES = (1 << STATES) - 1
 
-Register = collections.namedtuple("Register", "kind data enable")  # without a clock gate, `enable` is None
+Register = collections.namedtuple("Register", "kind data enable")  # `enable` is None if it always takes the data
 
 
 def yosys(folder, script):
@@ -74,8 +79,19 @@ def yosys(folder, script):
     return done.stdout
 
 
-class Unpaired(Exception):
-    """A function depends on a register that has no partner yet."""
+class Unknown(Exception):
+    """A function depends on something that isn't known."""
+
+
+class Values(dict):
+    """What the wires of a circuit hold in many states at a time, one bit for each.
+
+    `source` works out the wires that don't come from a gate, when something needs them.
+    """
+
+    def __init__(self, ones, source):
+        super().__init__({"0": 0, "1": ones})
+        self.source = source
 
 
 class Circuit:
@@ -119,6 +135,10 @@ class Circuit:
             wire: Register(kind, data, self.enable(cells, clock)[0])
             for wire, (kind, data, clock) in cells.items() if kind != GATE_LATCH
         }
+        for wire, register in self.registers.items():
+            if register.kind == FLIP_FLOP:
+                self.registers[wire] = self.split_enable(wire, *register)
+        self.unknown = {self.clock, *cells, *self.inputs}  # what `evaluate` can't compute from gates
         # A macro keeps its contents. It behaves the same if all that goes into it is the same.
         for name, pins in macros:
             enable, stopped = self.enable(cells, pins.pop("CLK")[0])
@@ -127,6 +147,7 @@ class Circuit:
                 for bit, wire in enumerate(wires):
                     if pin == "Q":
                         self.inputs[wire] = f"{name}.Q[{bit}]"
+                        self.unknown.add(wire)
                     else:
                         self.outputs[f"{name}.{pin}[{bit}]"] = wire
 
@@ -151,56 +172,103 @@ class Circuit:
                     return enable, True
         raise SystemExit(f"{self.names[wire][0]} is neither the clock nor comes from a clock gate.")
 
+    def split_enable(self, wire, kind, data, enable):
+        """Find out when a flip-flop keeps its value because a multiplexer feeds it back."""
+        while self.gates.get(data, (None,))[0] == "$_MUX_" and wire in self.gates[data][1][:2]:
+            kept, taken, select = self.gates[data][1]
+            if kept != wire:
+                kept, taken = taken, kept
+                self.gates[f"not_{select}"] = (NOT, [select])
+                select = f"not_{select}"
+            if enable is not None:
+                self.gates[f"{enable}_and_{select}"] = ("$_AND_", [enable, select])
+                select = f"{enable}_and_{select}"
+            data, enable = taken, select
+        return Register(kind, data, enable)
+
     def evaluate(self, wire, known, more=None):
-        """Compute a wire in many states at a time. New results go to `more`, or else to `known`."""
+        """Compute a wire. New results go to `more`, or else to `known`."""
         more = known if more is None else more
         todo = [wire]
         while todo:
             wire = todo[-1]
             if wire in more or wire in known:
                 todo.pop()
-                continue
-            if wire not in self.gates:
-                if wire in self.registers:
-                    raise Unpaired
-                raise SystemExit(f"{(self.names.get(wire) or ['A wire'])[0]} has no driver.")
-            kind, inputs = self.gates[wire]
-            missing = [i for i in inputs if i not in more and i not in known]
-            if missing:
-                todo += missing
-                continue
-            more[wire] = GATES[kind][1](ONES, *[more[i] if i in more else known[i] for i in inputs])
-            todo.pop()
+            elif wire not in self.gates:
+                known[wire] = known.source(wire)
+            else:
+                kind, inputs = self.gates[wire]
+                missing = [i for i in inputs if i not in more and i not in known]
+                if missing:
+                    todo += missing
+                else:
+                    more[wire] = GATES[kind][1](known["1"], *[more[i] if i in more else known[i] for i in inputs])
         return more[wire] if wire in more else known[wire]
+
+    def next_value(self, wire, known, held=None):
+        """Compute what a flip-flop holds after the next clock edge."""
+        kind, data, enable = self.registers[wire]
+        if kind != FLIP_FLOP:
+            raise Unknown
+        taken = self.evaluate(data, known, held)
+        if enable is None:
+            return taken
+        loaded = self.evaluate(enable, known, held)
+        return (taken & loaded) | (self.evaluate(wire, known, held) & ~loaded)
+
+    def function(self, wire, known, held=()):
+        """Return what a register does, in a form that doesn't depend on what it holds now.
+
+        For a flip-flop, this is its next value if it holds 0 and if it holds 1, together
+        with the registers in `held`. For a latch, it is when it opens and what it takes.
+        """
+        kind, data, enable = self.registers[wire]
+        if kind == LATCH:
+            return self.evaluate(enable, known), self.evaluate(data, known)
+        return tuple(
+            self.next_value(wire, known, dict.fromkeys([wire, *held], value)) for value in (0, known["1"]))
+
+    def behind(self, wire):
+        """Return the registers and inputs that a wire depends on."""
+        todo, seen = [wire], set()
+        while todo:
+            wire = todo.pop()
+            if wire not in seen:
+                seen.add(wire)
+                todo += self.gates[wire][1] if wire in self.gates else []
+        return seen & (self.registers.keys() | self.inputs.keys())
 
 
 class Pairing:
-    """Which registers of both circuits hold the same value.
+    """What each register of the netlist holds, in terms of the Verilog.
 
-    A register is written as (0, wire) in the Verilog and (1, wire) in the netlist. `same`
-    maps it to the one that it follows and whether it is inverted. Those that never change
-    follow None.
+    A wire is written as (0, wire) in the Verilog and (1, wire) in the netlist. `same` maps
+    a register to the wire that it follows and whether it is inverted. Those that never
+    change follow None. Most registers follow one of the Verilog. But synthesis may also
+    move the register in front of a table behind it. That one follows the table's output.
     """
 
     def __init__(self, circuits):
         self.circuits = verilog, netlist = circuits
-        self.same = {(0, wire): ((0, wire), False) for wire in verilog.registers}
-        self.nameless = []
+        self.same = {}
+        self.values = {}  # what the inputs and registers hold in many random states
+        numbers = random.Random(1)
+        for name in verilog.inputs.values():
+            self.values[name] = numbers.getrandbits(STATES)
+        for register in [(side, wire) for side, circuit in enumerate(circuits) for wire in circuit.registers]:
+            self.values[register] = random_state(numbers)
+
         inverters = collections.defaultdict(list)
         for output, (kind, inputs) in netlist.gates.items():
             if kind == NOT:
                 inverters[inputs[0]].append(output)
-        named = set()
         for wire in netlist.registers:
             partner = self.partner_by_name(wire, inverters)
             if partner:
                 self.same[1, wire] = partner
-                named.add(partner[0])
-            else:
-                self.nameless.append((1, wire))
-        self.leaders = [register for register in self.same if register in named]
-        self.nameless = [(0, wire) for wire in verilog.registers if (0, wire) not in named] + self.nameless
-        self.pair_by_function()
+        self.paired = {partner for partner, _ in self.same.values()}  # the netlist has these as well
+        while self.join_equals() or self.pair_by_function():
+            pass
 
     def partner_by_name(self, wire, inverters):
         """Look for a register of the Verilog with a name that a register's wire has, or one behind it."""
@@ -217,182 +285,272 @@ class Pairing:
             todo += [(output, not inverted) for output in inverters[wire]]
         return None
 
-    def leader(self, register):
-        """Return the register at the end of the chain, and whether this one is inverted."""
+    def follow(self, register):
+        """Return the wire at the end of the chain, and whether this register is inverted."""
         inverted = False
-        while register in self.same and self.same[register][0] != register:
+        while register in self.same:
             register, flipped = self.same[register]
             inverted ^= flipped
         return register, inverted
 
-    def known(self, values):
-        """Return what each circuit's registers and inputs hold, if the leaders hold these values."""
-        known = []
-        for side, circuit in enumerate(self.circuits):
-            wires = {"0": 0, "1": ONES, **{wire: values[name] for wire, name in circuit.inputs.items()}}
-            if side == 0:
-                wires["x"] = 0  # left open by the Verilog
-            for wire in circuit.registers:
-                leader, inverted = self.leader((side, wire))
-                if leader is None or leader in values:
-                    wires[wire] = (values[leader] if leader else 0) ^ (ONES if inverted else 0)
-            known.append(wires)
-        return known
+    def values_now(self, ones, values):
+        """Return what the wires of both circuits hold, given the values of the inputs and followed registers."""
+        def source(side, wire):
+            circuit = self.circuits[side]
+            if wire in circuit.inputs:
+                return values[circuit.inputs[wire]]
+            if wire in circuit.registers:
+                following, inverted = self.follow((side, wire))
+                if following is None:
+                    value = 0
+                elif following in values:
+                    value = values[following]
+                else:
+                    value = self.circuits[following[0]].evaluate(following[1], now[following[0]])
+                return value ^ (ones if inverted else 0)
+            if wire in circuit.unknown:
+                raise Unknown
+            if side == 0 and wire == "x":
+                return 0  # the Verilog leaves this open
+            raise SystemExit(f"{(circuit.names.get(wire) or ['A wire'])[0]} has no driver.")
+
+        now = [Values(ones, functools.partial(source, side)) for side in (0, 1)]
+        return now
+
+    def values_next(self, now):
+        """Return what they hold after the next clock edge, if they don't depend on the inputs."""
+        def source(side, wire):
+            if wire in self.circuits[side].registers:
+                return self.circuits[side].next_value(wire, now[side])
+            if wire == "x":
+                return 0
+            raise Unknown
+
+        return [Values(now[side]["1"], functools.partial(source, side)) for side in (0, 1)]
+
+    def variables(self, when, side, wire):
+        """Return the inputs and followed registers that a wire depends on, now or after the next clock edge."""
+        circuit = self.circuits[side]
+        found = set()
+        for end in circuit.behind(wire):
+            if end in circuit.inputs:
+                found.add(circuit.inputs[end])
+                continue
+            following, _ = self.follow((side, end))
+            if when == "next":
+                _, data, enable = circuit.registers[end]
+                found |= self.variables("now", side, data)
+                if enable is not None:
+                    found |= self.variables("now", side, enable) | self.variables("now", side, end)
+            elif following and self.is_register(following):
+                found.add(following)
+            elif following:
+                found |= self.variables("now", *following)
+        return found
+
+    def is_register(self, place):
+        side, wire = place
+        return wire in self.circuits[side].registers
+
+    def join_equals(self):
+        """Join registers of the Verilog that always hold the same. Return whether there were any."""
+        verilog = self.circuits[0]
+        known = self.values_now(ONES, self.values)[0]
+        first = {}
+        found = False
+        for wire, register in verilog.registers.items():
+            if (0, wire) in self.same:
+                continue
+            function = verilog.function(wire, known)
+            if register.kind == FLIP_FLOP and (function[0] == 0 or function[1] == ONES):
+                partner = None, function[0] != 0
+            else:
+                partner = first.get((register.kind, *function))
+            if partner and self.always_equal(wire, *partner):
+                self.same[0, wire] = partner
+                found = True
+            else:
+                first.setdefault((register.kind, *function), ((0, wire), False))
+                first.setdefault((register.kind, *inverse(register.kind, function, ONES)), ((0, wire), True))
+        return found
+
+    def always_equal(self, wire, source, inverted):
+        """Try all states for two registers that seem to do the same, or for one that seems not to change.
+
+        Some functions differ in very few states. If there are too many states to try, let
+        the proof find that out, but only for a register that the netlist doesn't have.
+        """
+        verilog = self.circuits[0]
+        wires = [wire] if source is None else [wire, source[1]]
+        held = {(0, one) for one in wires}
+        ends = {end for one in wires for end in verilog.registers[one][1:] if end is not None}
+        variables = set().union(*(self.variables("now", 0, end) for end in ends)) - held
+        if len(variables) > MOST_VARIABLES:
+            return source is not None and (0, wire) not in self.paired
+        ones, values = truth_table(variables)
+        known = self.values_now(ones, {**values, **dict.fromkeys(held, 0)})[0]
+        first, *others = (verilog.function(one, known, wires) for one in wires)
+        if source is None:
+            return first[1] == ones if inverted else first[0] == 0
+        kind = verilog.registers[wire].kind
+        return first == (inverse(kind, others[0], ones) if inverted else others[0])
 
     def pair_by_function(self):
-        """Pair the registers without a name, by what they compute from the others."""
-        numbers = random.Random(1)
-        values = {key: numbers.getrandbits(STATES) for key in [
-            *((0, wire) for wire in self.circuits[0].registers), *self.circuits[0].inputs.values(),
-        ]}
-        found = True
-        while found and self.nameless:
-            known = self.known(values)
-            leaders = {}
-            for register in self.leaders:
-                self.add(leaders, register, known)
-            found = False
-            for register in list(self.nameless):
-                side, wire = register
+        """Pair the netlist's registers without a partner by what they do. Return whether there were any."""
+        verilog, netlist = self.circuits
+        alone = [wire for wire, register in netlist.registers.items()
+                 if register.kind == FLIP_FLOP and (1, wire) not in self.same]
+        if not alone:
+            return False
+        now = self.values_now(ONES, self.values)
+        later = self.values_next(now)
+        found = False
+        for wire in alone:
+            low, high = netlist.function(wire, now[1])
+            for candidate in itertools.chain(verilog.registers, verilog.gates):
                 try:
-                    function = self.function(register, known)
-                except Unpaired:
+                    held, taken = verilog.evaluate(candidate, now[0]), verilog.evaluate(candidate, later[0])
+                except Unknown:
                     continue
-                kind, low, high = function
-                if kind == FLIP_FLOP and low == 0:
-                    self.same[register] = None, False
-                elif kind == FLIP_FLOP and high == ONES:
-                    self.same[register] = None, True
-                elif function in leaders:
-                    self.same[register] = leaders[function]
-                else:
-                    if side == 0:
-                        self.add(leaders, register, known)
-                    continue
-                self.nameless.remove(register)
-                found = True
+                difference = ((low & ~held) | (high & held)) ^ taken
+                inverted_difference = ((low & held) | (high & ~held)) ^ taken
+                if difference == 0 or inverted_difference == ONES:
+                    self.same[1, wire] = (0, candidate), difference != 0
+                    found = True
+                    break
+        return found
 
-    def add(self, leaders, register, known):
-        """List a register's function and that of its inverse."""
-        kind, low, high = self.function(register, known)
-        leaders.setdefault((kind, low, high), (register, False))
-        inverse = (kind, high ^ ONES, low ^ ONES) if kind == FLIP_FLOP else (kind, low, high ^ ONES)
-        leaders.setdefault(inverse, (register, True))
 
-    def function(self, register, known):
-        """Return what a register does, in a form that doesn't depend on what it holds now.
+def truth_table(variables):
+    """Return ones for all combinations of the variables, and a column for each."""
+    size = 1 << len(variables)
+    columns = {}
+    for number, variable in enumerate(sorted(variables, key=str)):
+        period = 2 << number
+        bits = (1 << (period // 2)) - 1
+        while period < size:
+            bits |= bits << period
+            period *= 2
+        columns[variable] = bits
+    return (1 << size) - 1, columns
 
-        For a flip-flop, this is its next value if it holds 0 and if it holds 1. For a latch,
-        it is when it opens and what it then takes.
-        """
-        side, wire = register
-        circuit, known = self.circuits[side], known[side]
-        kind, data, enable = circuit.registers[wire]
-        if kind == LATCH:
-            return kind, circuit.evaluate(enable, known, {}), circuit.evaluate(data, known, {})
-        results = []
-        for held in (0, ONES):
-            more = {wire: held}
-            taken = circuit.evaluate(data, known, more)
-            loaded = ONES if enable is None else circuit.evaluate(enable, known, more)
-            results.append((taken & loaded) | (held & ~loaded))
-        return kind, *results
+
+def inverse(kind, function, ones):
+    """Return the function of a register that holds the inverse."""
+    low, high = function
+    return (high ^ ones, low ^ ones) if kind == FLIP_FLOP else (low, high ^ ones)
+
+
+def random_state(numbers):
+    """Return random bits for many states. In half of the states, most registers hold the same."""
+    low, high = (numbers.getrandbits(STATES // 4) for _ in range(2))
+    for _ in range(2):
+        low &= numbers.getrandbits(STATES // 4)
+        high |= numbers.getrandbits(STATES // 4)
+    return low | high << STATES // 4 | numbers.getrandbits(STATES // 2) << STATES // 2
 
 
 def functions(pairing):
     """List what has to be equal: (what it is, Verilog's side, netlist's side).
 
-    A side is (which circuit, wire, inverted, enable, held). Without an enable, it is just
-    the wire. With one, it is the wire if the enable is high, and else what is held.
+    A side is (when, which circuit, wire, inverted). `when` is "now", or "next" for the
+    value after the next clock edge.
     """
     verilog, netlist = pairing.circuits
     if set(verilog.outputs) != set(netlist.outputs) or set(verilog.inputs.values()) != set(netlist.inputs.values()):
         raise SystemExit("The two have different ports or SRAM macros.")
-    pairs = [
-        (f"output {name}", (0, wire, False, None, None), (1, netlist.outputs[name], False, None, None))
+    pairs = {
+        (("now", 0, wire, False), ("now", 1, netlist.outputs[name], False)): f"output {name}"
         for name, wire in verilog.outputs.items()
-    ]
-    for register in [(side, wire) for side, circuit in enumerate(pairing.circuits) for wire in circuit.registers]:
-        leader, inverted = pairing.leader(register)
-        if leader == register:
-            continue
-        side, wire = register
-        circuit = pairing.circuits[side]
-        name = f"register {circuit.names[wire][-1]}"
-        kind, data, enable = circuit.registers[wire]
-        if leader is None:
-            pairs.append((name, (0, "1" if inverted else "0", False, None, None), (side, data, False, enable, wire)))
-            continue
-        first = pairing.circuits[leader[0]].registers[leader[1]]
-        if first.kind != kind:
-            raise SystemExit(f"{name} is a flip-flop on one side and a latch on the other.")
-        if kind == FLIP_FLOP:
-            pairs.append((name, (*leader[:1], first.data, False, first.enable, leader[1]), (side, data, inverted, enable, wire)))
-        else:
-            pairs.append((name, (leader[0], first.data, False, None, None), (side, data, inverted, None, None)))
-            pairs.append((f"enable of {name}", (leader[0], first.enable, False, None, None), (side, enable, False, None, None)))
-    return pairs
+    }
+    differ = differs(pairing, ONES, pairing.values)
+    for side, circuit in enumerate(pairing.circuits):
+        for wire, register in circuit.registers.items():
+            source, inverted = pairing.follow((side, wire))
+            if source == (side, wire):
+                continue
+            name = f"register {circuit.names[wire][-1]}"
+            first = verilog.registers.get(source[1]) if source else None
+            data = enable = None
+            if first and first.enable is not None and register.enable is not None:
+                data = ("now", 0, first.data, False), ("now", side, register.data, inverted)
+                enable = ("now", 0, first.enable, False), ("now", side, register.enable, False)
+            if register.kind == LATCH:
+                if data is None or first.kind != LATCH:
+                    raise SystemExit(f"The {name} is a latch, but not in the Verilog.")
+            elif source is None:
+                pairs[("now", 0, "0", False), ("next", side, wire, inverted)] = name
+                continue
+            elif data is None or differ(*data) or differ(*enable):
+                pairs[("next", *source, False), ("next", side, wire, inverted)] = name
+                continue
+            # Two short questions are easier to answer than one about what the register holds next.
+            pairs[data] = name
+            pairs.setdefault(enable, f"enable of {name}")
+    return [(name, *sides) for sides, name in pairs.items()]
 
 
-def differences(pairing, pairs):
-    """Name the functions that differ in one of many random states."""
-    numbers = random.Random(2)
-    leaders = {pairing.leader((side, wire))[0] for side, circuit in enumerate(pairing.circuits) for wire in circuit.registers}
-    keys = sorted(leaders - {None}) + sorted(pairing.circuits[0].inputs.values())
-    known = pairing.known({key: numbers.getrandbits(STATES) for key in keys})
+def differs(pairing, ones, values):
+    """Return a function that says whether two sides differ for any of these values."""
+    now = pairing.values_now(ones, values)
+    known = {"now": now, "next": pairing.values_next(now)}
 
-    def value(side):
-        circuit, wire, inverted, enable, held = side
-        result = pairing.circuits[circuit].evaluate(wire, known[circuit])
-        if enable is not None:
-            loaded = pairing.circuits[circuit].evaluate(enable, known[circuit])
-            result = (result & loaded) | (known[circuit][held] & ~loaded)
-        return result ^ (ONES if inverted else 0)
+    def value(when, side, wire, inverted):
+        return pairing.circuits[side].evaluate(wire, known[when][side]) ^ (ones if inverted else 0)
 
-    return [name for name, first, second in pairs if value(first) != value(second)]
+    return lambda first, second: value(*first) != value(*second)
 
 
 def write_blif(path, pairing, sides):
     """Write one side of all functions as logic for ABC."""
     circuits = pairing.circuits
     names = {name: f"i{number}" for number, name in enumerate(circuits[0].inputs.values())}
-    sources = [{wire: (names[name], False) for wire, name in circuit.inputs.items()} for circuit in circuits]
-    states = {}
-    for side, circuit in enumerate(circuits):
-        for wire in circuit.registers:
-            leader, inverted = pairing.leader((side, wire))
-            source = "zero" if leader is None else states.setdefault(leader, f"s{len(states)}")
-            sources[side][wire] = source, inverted
-    constants = {"0": "zero", "1": "one", "x": "zero"}
+    states = {}  # the wires that others follow
     lines, written = [], set()
 
-    def node(side, wire):
-        return constants.get(wire) or f"n{side}_{wire}"
+    def node(when, side, wire):
+        return {"0": "zero", "1": "one", "x": "zero"}.get(wire) or f"{when}{side}_{wire}"
 
-    def write(side, wire):
-        todo = [wire]
+    def write(*start):
+        todo = [start]
         while todo:
-            wire = todo.pop()
-            if wire in constants or (side, wire) in written:
+            when, side, wire = place = todo.pop()
+            if wire in ("0", "1", "x") or place in written:
                 continue
-            written.add((side, wire))
-            if wire in sources[side]:
-                source, inverted = sources[side][wire]
-                lines.append(f".names {source} {node(side, wire)}\n{'0' if inverted else '1'} 1")
+            written.add(place)
+            circuit = circuits[side]
+            if wire in circuit.gates:
+                kind, inputs = circuit.gates[wire]
+                needed, table = [(when, side, i) for i in inputs], GATES[kind][2]
+            elif when == "next":
+                _, data, enable = circuit.registers[wire]
+                needed, table = [("now", side, data)], "1 1"
+                if enable is not None:
+                    needed, table = needed + [("now", side, enable), ("now", side, wire)], "11- 1\n-01 1"
+            elif wire in circuit.inputs:
+                lines.append(f".names {names[circuit.inputs[wire]]} {node(*place)}\n1 1")
+                continue
             else:
-                kind, inputs = circuits[side].gates[wire]
-                lines.append(f".names {' '.join(node(side, i) for i in inputs)} {node(side, wire)}\n{GATES[kind][2]}")
-                todo += inputs
+                source, inverted = pairing.follow((side, wire))
+                table = "0 1" if inverted else "1 1"
+                if source is None:
+                    needed = [("now", 0, "0")]
+                elif source[1] in circuits[source[0]].registers:
+                    lines.append(f".names {states.setdefault(source, f's{len(states)}')} {node(*place)}\n{table}")
+                    continue
+                else:
+                    needed = [("now", *source)]
+            lines.append(f".names {' '.join(node(*other) for other in needed)} {node(*place)}\n{table}")
+            todo += needed
 
-    for number, (side, wire, inverted, enable, held) in enumerate(sides):
-        write(side, wire)
-        if enable is None:
-            lines.append(f".names {node(side, wire)} f{number}\n{'0' if inverted else '1'} 1")
-        else:
-            write(side, enable)
-            write(side, held)
-            table = "01- 1\n-00 1" if inverted else "11- 1\n-01 1"
-            lines.append(f".names {node(side, wire)} {node(side, enable)} {node(side, held)} f{number}\n{table}")
+    for side, circuit in enumerate(circuits):  # both files need the same inputs in the same order
+        for wire in circuit.registers:
+            source, _ = pairing.follow((side, wire))
+            if source and source[1] in circuits[source[0]].registers:
+                states.setdefault(source, f"s{len(states)}")
+    for number, (when, side, wire, inverted) in enumerate(sides):
+        write(when, side, wire)
+        lines.append(f".names {node(when, side, wire)} f{number}\n{'0' if inverted else '1'} 1")
     path.write_text("\n".join([
         f".model {path.stem}", f".inputs {' '.join([*names.values(), *states.values()])}",
         f".outputs {' '.join(f'f{number}' for number in range(len(sides)))}",
@@ -430,18 +588,38 @@ def prove(folder, netlist, library):
         work = Path(work)
         pairing = Pairing(read_circuits(folder, netlist, library, work))
         pairs = functions(pairing)
-        different = differences(pairing, pairs)
-        if different:
-            return [f"The {name} differs." for name in different], len(pairs)
-        write_blif(work / "verilog.blif", pairing, [first for _, first, _ in pairs])
-        write_blif(work / "netlist.blif", pairing, [second for _, _, second in pairs])
-        # Yosys starts ABC only for a design with logic, so give it a gate.
-        (work / "gate.v").write_text("module gate (input a, input b, output y); assign y = a & b; endmodule\n")
-        log = yosys(work, "read_verilog gate.v; techmap; abc -script +cec,verilog.blif,netlist.blif")
+        # Trying all values takes little time for a few variables, even for the multipliers,
+        # which are hard for ABC.
+        small, large = collections.defaultdict(list), []
+        for pair in pairs:
+            variables = frozenset().union(*(pairing.variables(*side[:3]) for side in pair[1:]))
+            if len(variables) <= MOST_VARIABLES:
+                small[variables].append(pair)
+            else:
+                large.append(pair)
+        small["random"] = large
+        different = []
+        for variables, group in small.items():
+            differ = differs(pairing, *((ONES, pairing.values) if variables == "random" else truth_table(variables)))
+            different += [name for name, *sides in group if differ(*sides)]
+        if large and not different:
+            different = compare(work, pairing, large)
+    return [f"The {name} differs." for name in different], len(pairs)
+
+
+def compare(work, pairing, pairs):
+    """Let ABC prove that all of these functions are equal, or else name some that aren't."""
+    write_blif(work / "verilog.blif", pairing, [first for _, first, _ in pairs])
+    write_blif(work / "netlist.blif", pairing, [second for _, _, second in pairs])
+    # Yosys starts ABC only for a design with logic, so give it a gate.
+    (work / "gate.v").write_text("module gate (input a, input b, output y); assign y = a & b; endmodule\n")
+    log = yosys(work, "read_verilog gate.v; techmap; abc -script +cec,verilog.blif,netlist.blif")
     if "Networks are equivalent" in log:
-        return [], len(pairs)
+        return []
     failed = {int(number) for line in re.findall(r"failed for at least.*", log) for number in re.findall(r"\bf(\d+)", line)}
-    return [f"The {pairs[number][0]} differs." for number in sorted(failed)] or ["ABC could not decide."], len(pairs)
+    if not failed:
+        raise SystemExit("ABC could not decide whether the two are the same.")
+    return [pairs[number][0] for number in sorted(failed)]
 
 
 def main():
