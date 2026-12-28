@@ -543,8 +543,9 @@ LAYERS_RC:
 # The final wires can take most of a nanosecond of the setup slack away.
 PL_RESIZER_SETUP_SLACK_MARGIN: {setup_margin}
 GRT_RESIZER_SETUP_SLACK_MARGIN: {setup_margin}
-PL_RESIZER_HOLD_SLACK_MARGIN: 0.2
-GRT_RESIZER_HOLD_SLACK_MARGIN: 0.2
+# They take up to 0.16 ns of the hold slack.
+PL_RESIZER_HOLD_SLACK_MARGIN: 0.3
+GRT_RESIZER_HOLD_SLACK_MARGIN: 0.3
 {HOLD_FIRST if clock_mhz > 40 else ""}\
 
 # The first routes of larger FFTs don't quite fit, but the final ones do.
