@@ -26,6 +26,10 @@ SEEDED_BUGS = [
     ("ignores_receiver", "gf180fft_slice", "~o_valid | o_ready", "1'b1"),
     ("takes_nothing", "fft16", "i_ready = ~in_valid | ready[0]", "i_ready = 1'b0"),
     ("gives_nothing", "gf180fft_slice", "o_valid <= full | take", "o_valid <= 1'b0"),
+    ("takes_every_other_clock", "gf180fft_slice", "i_ready <= ~next_full", "i_ready <= ~next_full & ~i_ready"),
+    ("changes_a_waiting_result", "fft16", "o_re = re[5]", "o_re = re[5] ^ {16{~o_ready}}"),
+    ("marks_a_gap", "fft16", "o_valid & starts", "starts"),
+    ("keeps_a_result_in_a_reset", "gf180fft_rotator", "            sum_valid <= 1'b0;\n", ""),
 ]
 
 

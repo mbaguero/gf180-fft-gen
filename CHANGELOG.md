@@ -2,6 +2,10 @@
 
 The release notes repeat the section of their version. The README has the results of the latest layouts, and the [integration guide](docs/integration.md) the clock of each size.
 
+## Next
+
+- **A stronger testbench.** The one that comes with each FFT now also resets the FFT while that is full, and checks the rules of the handshakes. For up to 64 points it has more data. At 16 points it misses about a third fewer random faults than before.
+
 ## 1.1.0
 
 The ports, the latency and the results of every FFT are the same as in 1.0.0. At 40 MHz, the blocks keep their size within 1%.

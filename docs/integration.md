@@ -81,7 +81,7 @@ New samples push the results out. Once a frame is in, only its first result leav
 
 ## Simulate the FFT
 
-Each generated folder holds a testbench with test data from the reference model. It streams frames through the FFT, first at full speed and then with random gaps and stalls, and compares every result. This runs it in Icarus Verilog:
+Each generated folder holds a testbench with test data from the reference model. It streams frames through the FFT, first at full speed and then with random gaps and stalls, and compares every result. In between, it resets the FFT while that is full of samples. It also checks the rules of the handshakes. This runs it in Icarus Verilog:
 
 ```
 python3 -m gf180fft --points 64 --output build/fft64
