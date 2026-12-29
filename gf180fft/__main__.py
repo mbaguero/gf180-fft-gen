@@ -1,6 +1,7 @@
 import argparse
 import sys
 
+from gf180fft.clocks import warning
 from gf180fft.generate import generate
 from gf180fft.library import Config
 
@@ -26,6 +27,8 @@ def main():
         files = generate(config, args.output, args.clock_mhz, args.sram, args.latches)
     except ValueError as error:
         sys.exit(f"gf180fft: {error}")
+    if text := warning(config, args.clock_mhz, args.latches):
+        print(f"gf180fft: {text}", file=sys.stderr)
     print(f"Wrote {files[0].stem} to {args.output}")
 
 

@@ -202,3 +202,15 @@ def test_release_misses_no_file(tmp_path, missing):
         release.main(tmp_path / "layouts", tmp_path / "out")
     with pytest.raises(FileNotFoundError):
         release.main(tmp_path / "nothing", tmp_path / "out")
+
+
+def test_release_tells_what_changed(tmp_path, monkeypatch):
+    monkeypatch.setattr(release, "ROOT", tmp_path)
+    (tmp_path / "CHANGELOG.md").write_text("# Changes\n\n## 1.1.0\n\n- New.\n\n## 1.0.0\n\nFirst.\n")
+    for version, text in ("1.1.0", "- New."), ("1.0.0", "First."):
+        (tmp_path / "pyproject.toml").write_text(f'[project]\nversion = "{version}"\n')
+        assert release.changes() == text
+        assert release.notes({}).startswith(f"## What's new\n\n{text}\n\n## ")
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.2.0"\n')
+    with pytest.raises(KeyError):
+        release.changes()

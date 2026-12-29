@@ -154,5 +154,17 @@
     "cells_um2": 643268,
     "setup_ns": 2.07408,
     "hold_ns": 0.18813
+  },
+  {
+    "change": "more hold slack",
+    "pull_request": 57,
+    "job": "https://github.com/mbaguero/gf180-fft-gen/actions/runs/52262550953/job/161619746294",
+    "commit": "641421983e202267aba4c75b0f7801b096d7e087",
+    "finished": "2026-12-28T09:32:22Z",
+    "clean": true,
+    "block_um2": 935341,
+    "cells_um2": 651939,
+    "setup_ns": 2.87083,
+    "hold_ns": 0.26975
   }
 ]

@@ -35,13 +35,26 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python3 -m pytest -n auto --dist worksteal ${{ matrix.files }} # an idle worker takes over tests from a busy one
 
+  icebreaker:
+    name: Build for the iCEBreaker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - run: pip install -r requirements.txt -r examples/icebreaker/requirements.txt
+      - run: python3 examples/icebreaker/build.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: icebreaker
+          path: build/icebreaker/icebreaker.bin
+
   simulate:
     name: Lint and simulate
-    needs: test
+    needs: [test, icebreaker]
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - run: '[ "${{ needs.test.result }}" = success ]'
+      - run: '[ "${{ needs.test.result }} ${{ needs.icebreaker.result }}" = "success success" ]'
 
   layout:
     name: Layout

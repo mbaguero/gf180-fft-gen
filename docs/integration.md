@@ -137,6 +137,20 @@ PDK_ROOT=<folder with gf180mcuD> FFT_FOLDER=build/fft64 FFT_NETLIST=build/fft64/
   python3 -m pytest tests/test_delays.py -k finished
 ```
 
+## Prove the netlist
+
+A simulation only covers the samples that it sends. A proof covers all of them. This one compares the netlist of a [finished layout](#what-comes-out) with the Verilog it was made from:
+
+```
+pip install yowasp-yosys
+python3 -m gf180fft.prove build/fft64 build/fft64/runs/local/final/nl/fft64.nl.v \
+  <folder with gf180mcuD>/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu7t5v0/lib/gf180mcu_fd_sc_mcu7t5v0__tt_025C_5v00.lib
+```
+
+It takes about half a minute for 64 points, and up to 6 minutes for 1024. The last line says that both do the same, or the program names the registers and outputs that differ. It works with latches, clock gates and SRAM, where it checks everything that goes into the macros. All 13 FFTs of release 1.0.0 pass, and so does the example chip.
+
+The proof relies on what the foundry's library says about each cell. It ignores time, so it doesn't replace the timing checks or the simulation with real delays.
+
 ## Example
 
 [examples/fft_autoflush.v](../examples/fft_autoflush.v) follows all of these rules. It wraps a 64-point FFT and has the same ports, plus one that says which frequency each result belongs to. When the sender pauses after a frame, it flushes the FFT in the second way, so the last results come out by themselves. It also takes its reset from a pin.
@@ -218,6 +232,16 @@ The last command says whether the layout is clean: timing in every corner, desig
 
 With SRAM, add `--magic build/fft1024/runs/local/*-magic-drc/reports/drc.magic.rpt`. Magic is one of the two tools that check the design rules. Its rules don't fit the inside of the foundry's macros, so it finds thousands of errors there, and this leaves out only those. The other tool, KLayout, uses the foundry's own rules and accepts the macros.
 
+#### Cells that overlap
+
+Now and then LibreLane stops with `detailed placement checks failed`, because a few cells in a crowded spot found no place. That has only happened at 1024 points in natural order and 50 MHz so far. You don't have to start again:
+
+```
+python3 -m gf180fft.nudge build/fft64/runs/local
+```
+
+This prints the options for a second run. It starts with the step that stopped and lets it repair a little more than before, so that the cells around the crowded spot end up elsewhere. If it stops there again, repeat this with the new run, `runs/local-nudged`.
+
 #### Antenna errors
 
 About one layout in fifty ends with a message such as `1 KLayout antenna errors found`. A wire on one layer is then so long that it can damage a gate while the chip is made, and LibreLane has no more places for a diode that protects it. You don't have to start again:
@@ -251,7 +275,7 @@ The project's own layouts run at 40 MHz. These clocks gave a clean layout too, w
 
 Slack is what the slowest path has left in the slowest of the nine corners. It changes by up to 1 ns between two similar layouts, because small differences lead the tools to other gates and wires. So if yours misses its clock by a few tenths of a nanosecond, a slightly different clock may already do. The same can help if placement stops because a few cells still overlap.
 
-Above 40 MHz, the generator chooses faster logic and gives every multiplier a second copy of its input registers. That makes a block 7 to 19% larger. At 1024 points it does so only above 50 MHz, because the slowest paths there are long wires. If a sample and a factor have more than 40 bits together, it does so above 35 MHz at every size. A faster clock takes more power. The project repeats the layouts of this table once a month. For any other clock or option, check your own.
+Above 40 MHz, the generator chooses faster logic and gives every multiplier a second copy of its input registers. That makes a block 7 to 19% larger. At 1024 points it does so only above 50 MHz, because the slowest paths there are long wires. If a sample and a factor have more than 40 bits together, it does so above 35 MHz at every size. A faster clock takes more power. The project repeats the layouts of this table once a month. For any other clock or option, check your own. The generator warns you if a clock is faster than those in the table.
 
 ### What comes out
 

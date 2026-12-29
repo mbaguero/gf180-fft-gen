@@ -625,11 +625,11 @@ def draw_sram():
 
 def draw_checks():
     """What a design has to pass on its way from the generator to a finished layout."""
-    axes = canvas(3.05)
+    axes = canvas(3.85)
     made, tool, check = "white", "#e6e6e6", "#cce3fd"
     first, second, third, fourth = columns = (0.62, 1.87, 3.13, 4.38)
     half_width, half_height = 0.56, 0.26
-    top, middle, bottom = 2.72, 1.62, 0.42
+    above, top, middle, bottom = 3.54, 2.72, 1.62, 0.42
 
     def step(x, y, fill, name, *details, width=2 * half_width):
         box(axes, x, y, width, 2 * half_height, fill=fill)
@@ -647,10 +647,13 @@ def draw_checks():
     step(third, middle, check, "Sign-off", "timing, DRC, LVS,", "antennas, current")
     step(fourth, middle, check, "Simulation", "of the finished", "netlist, with delays")
     step(first, bottom, check, "NumPy", "judges the accuracy")
-    step(third, bottom, made, "Reference model", "the same integers as the hardware", width=fourth - second + 2 * half_width)
+    wide = fourth - second + 2 * half_width
+    step(third, bottom, made, "Reference model", "the same integers as the hardware", width=wide)
+    step(third, above, check, "Proof", "the netlist does the same as the Verilog, for all samples", width=wide)
     for left, right in zip(columns, columns[1:]):
         arrow(axes, (left + half_width, top), (right - half_width, top))
     for x, beside in ((second, first), (fourth, third)):
+        arrow(axes, (x, top + half_height), (x, above - half_height))
         arrow(axes, (x, top - half_height), (x, middle + half_height))
         arrow(axes, (x - 0.3, top - half_height), (x - 0.3, 2.17), (beside, 2.17), (beside, middle + half_height))
         arrow(axes, (x, bottom + half_height), (x, middle - half_height))
@@ -696,8 +699,8 @@ def draw_progress():
     figure = plt.figure(figsize=(WIDTH, bars + above))
     panels = (
         ("block (mm²)", lambda layout: layout["block_um2"] / 1e6, "{:.2f}", (0, 2.9), 0.325),
-        ("setup slack (ns)", lambda layout: layout["setup_ns"], "{:+.2f}", (-1.5, 3.4), 0.56),
-        ("hold slack (ns)", lambda layout: layout["hold_ns"], "{:+.2f}", (0, 0.26), 0.8),
+        ("setup slack (ns)", lambda layout: layout["setup_ns"], "{:+.2f}", (-1.5, 3.8), 0.56),
+        ("hold slack (ns)", lambda layout: layout["hold_ns"], "{:+.2f}", (0, 0.42), 0.8),
     )
     for title, value, form, limits, left in panels:
         axes = figure.add_axes((left, 0, 0.18, bars / (bars + above)), xlim=limits, ylim=(len(history) - 0.5, -0.5))
