@@ -19,16 +19,6 @@ def delay_area(line):
     return line.bits * (44 * lanes * stages + 36 * lanes + 135) + 170 * lanes
 
 
-def utilization(lines):
-    """Return the share of the core that the cells may take up before placement.
-
-    Long shift registers need more free space, for a buffer behind nearly every
-    flip-flop, and so do the wires around SRAM macros.
-    """
-    needs_space = any(line.storage != "latches" and line.samples >= SHORTEST for line in lines)
-    return 0.5 if needs_space else 0.58
-
-
 def logic_area(config):
     """Estimate the area of the logic in um2: all cells but those of the delay lines."""
     rotators = (config.stages - 1) // 2
@@ -47,9 +37,26 @@ def cell_area(config, lines, fast=False):
     return sum(delay_area(line) for line in lines) + logic_area(config) * (1.21 if fast else 1)
 
 
+def utilization(config, lines, fast=False):
+    """Return the share of the core that the synthesized cells may take up.
+
+    The wires around SRAM macros need more free space, and so do long shift
+    registers. The data there would arrive too soon, so timing repair puts two or
+    three small buffers behind nearly every flip-flop. They take about 36 um2 for
+    each bit. If the cells then fill much more than 60% of the core, placement can
+    fail. This counts on 56%, because repair adds buffers in other places too.
+    """
+    shift_registers = [line for line in lines if line.storage == "flip-flops" and line.samples >= SHORTEST]
+    if not shift_registers and all(line.storage != "sram" for line in lines):
+        return 0.58
+    cells = cell_area(config, lines, fast)
+    buffers = sum(36 * line.samples * line.bits for line in shift_registers)
+    return min(0.5, round(0.56 * cells / (cells + buffers), 3))
+
+
 def floorplan(config, lines, macros, fast=False):
     """Estimate the width and height of the whole layout in um. Return them after {macro: (x, y)}, the places of SRAM macros."""
-    area = cell_area(config, lines, fast) / utilization(lines) + macro_area(macros)
+    area = cell_area(config, lines, fast) / utilization(config, lines, fast) + macro_area(macros)
     places, width = {}, math.sqrt(area / ASPECT_RATIO)
     height = width * ASPECT_RATIO
     if macros:

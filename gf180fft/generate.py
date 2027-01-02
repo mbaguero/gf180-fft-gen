@@ -377,8 +377,9 @@ WEAK_GATES = "".join(f"- gf180mcu_fd_sc_mcu7t5v0__{gate}\n" for gate in ("aoi21_
 
 def layout_config(config, clock_mhz, modules, lines, macros, latches, fast):
     name = module_name(config)
+    density = utilization(config, lines, fast)
     size = f"""\
-FP_CORE_UTIL: {100 * utilization(lines):g}
+FP_CORE_UTIL: {100 * density:g}
 FP_ASPECT_RATIO: {ASPECT_RATIO} # like a quarter-size wafer.space slot"""
     top_layer = "RT_MAX_LAYER: Metal4"
     adjustments = """\
@@ -446,7 +447,7 @@ PNR_SDC_FILE: dir::{name}.sdc
 SIGNOFF_SDC_FILE: dir::{name}.sdc
 
 {size}
-PL_TARGET_DENSITY_PCT: {100 * utilization(lines) + 10:g}
+PL_TARGET_DENSITY_PCT: {100 * density + 10:g}
 # The power straps on Metal4, in um. The kit's own ones are 1.6 um wide, and can
 # only just carry the current at 40 MHz.
 PDN_VWIDTH: 3.2

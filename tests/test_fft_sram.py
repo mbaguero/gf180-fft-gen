@@ -235,7 +235,7 @@ def test_macros_stand_in_full_rows_below_the_cells():
             assert all(pins[y] == len(columns) for y in sorted(pins)[:-1])
             assert max(pins) + CHANNEL < top
             assert (right - MARGINS[0]) * (top - MARGINS[1]) >= (
-                cell_area(config, lines) / utilization(lines) + macro_area(macros) - 0.01
+                cell_area(config, lines) / utilization(config, lines) + macro_area(macros) - 0.01
             )
             if points == 1024:
                 assert 0.6 < top / right < 3
