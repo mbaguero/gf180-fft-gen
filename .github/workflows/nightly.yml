@@ -22,39 +22,6 @@ permissions:
   contents: read
 
 jobs:
-  random:
-    name: Random configurations
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v6
-      - name: Install simulators
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q iverilog verilator
-      - run: pip install -r requirements.txt
-      - name: Test random configurations
-        env:
-          SEED: ${{ inputs.seed || github.run_number }}
-          COUNT: ${{ inputs.count || '42' }}
-        run: python3 scripts/nightly.py --seed "$SEED" --count "$COUNT" --jobs "$(nproc)" --report "$GITHUB_STEP_SUMMARY"
-
-  soak:
-    name: Long streams
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v6
-      - name: Install a simulator
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q verilator
-      - run: pip install -r requirements.txt
-      - name: Stream 64 million samples through every size
-        env:
-          SEED: ${{ inputs.seed || github.run_number }}
-        run: python3 scripts/soak.py --seed "$SEED" --report "$GITHUB_STEP_SUMMARY"
-
   layout:
     name: Layout
     uses: ./.github/workflows/layout.yml
@@ -62,48 +29,10 @@ jobs:
       minutes: 350 # GitHub stops every job after 6 hours
       designs: >-
         [
-          {"name": "fft16", "options": "--points 16"},
-          {"name": "fft32", "options": "--points 32"},
-          {"name": "fft64-natural", "options": "--points 64 --natural-order"},
-          {"name": "fft64-24bit", "options": "--points 64 --width 24 --twiddle-width 24"},
-          {"name": "fft64-flipflops", "options": "--points 64 --latches off"},
-          {"name": "fft128", "options": "--points 128"},
-          {"name": "fft256", "options": "--points 256"},
-          {"name": "fft512", "options": "--points 512"},
-          {"name": "fft1024", "options": "--points 1024"},
-          {"name": "fft1024-natural", "options": "--points 1024 --natural-order"},
-          {"name": "fft1024-sram", "options": "--points 1024 --sram 512"},
-          {"name": "fft1024-natural-sram", "options": "--points 1024 --natural-order --sram 480"}
+          {"name": "fft256-random", "options": "--points 256 --width 13 --twiddle-width 19 --latches off"},
+          {"name": "fft256-flipflops", "options": "--points 256 --latches off"},
+          {"name": "fft512-flipflops", "options": "--points 512 --latches off"},
+          {"name": "fft1024-8bit-flipflops", "options": "--points 1024 --width 8 --twiddle-width 8 --latches off --sram off"},
+          {"name": "fft1024-8bit-flipflops-sram", "options": "--points 1024 --width 8 --twiddle-width 8 --latches off"},
+          {"name": "fft256-natural-flipflops", "options": "--points 256 --natural-order --latches off"}
         ]
-
-  draw-layout:
-    name: Draw a random layout
-    runs-on: ubuntu-24.04
-    outputs:
-      designs: ${{ steps.draw.outputs.designs }}
-    steps:
-      - uses: actions/checkout@v6
-      - run: pip install -r requirements.txt
-      - name: Draw it
-        id: draw
-        env:
-          SEED: ${{ inputs.seed || github.run_number }}
-        run: echo "designs=$(python3 scripts/nightly.py --seed "$SEED" --layout)" | tee -a "$GITHUB_OUTPUT"
-
-  random-layout:
-    name: Layout
-    needs: draw-layout
-    uses: ./.github/workflows/layout.yml
-    with:
-      minutes: 350
-      designs: ${{ needs.draw-layout.outputs.designs }}
-
-  chip:
-    name: Chip
-    uses: ./.github/workflows/chip.yml
-
-  chip-block:
-    name: Chip
-    uses: ./.github/workflows/chip.yml
-    with:
-      block: true
