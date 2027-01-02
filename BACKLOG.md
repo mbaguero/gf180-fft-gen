@@ -6,6 +6,9 @@ The builder agent takes the first item under "Ready". Reorder the list to change
 
 1. **Try natural order with SRAM above 40 MHz.** It is the only design in the guide without a faster clock. Done when the guide's table has its fastest clean clock and the monthly run builds it.
 
+2. **Move to LibreLane 3.1.1.** It fixes errors in the router and has a newer OpenROAD. Done when every layout of the nightly and monthly runs is clean with it, and the areas in `baselines/` still hold.
+3. **Plant random faults every month.** Yosys can change one gate at a time. Today the tests only look for bugs that somebody thought of. Done when the monthly run reports the share of random faults that the testbench of each size misses, and fails if it grows.
+
 ## Later, needs the owner first
 
 - Add options for the scaling and rounding of each stage. This changes the reference model.

@@ -4,6 +4,7 @@ The release notes repeat the section of their version. The README has the result
 
 ## Next
 
+- **More free space for FFTs without latches.** With `--latches off`, the cells of large FFTs could overlap at the end of the layout, because the buffers behind their flip-flops filled the block. They now get a larger block from 128 points on. Nothing changes for FFTs with latches.
 - **A stronger testbench.** The one that comes with each FFT now also resets the FFT while that is full, and checks the rules of the handshakes. For up to 64 points it has more data. At 16 points it misses about a third fewer random faults than before.
 
 ## 1.1.0

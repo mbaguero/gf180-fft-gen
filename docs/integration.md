@@ -234,7 +234,7 @@ With SRAM, add `--magic build/fft1024/runs/local/*-magic-drc/reports/drc.magic.r
 
 #### Cells that overlap
 
-Now and then LibreLane stops with `detailed placement checks failed`, because a few cells in a crowded spot found no place. That has only happened at 1024 points in natural order and 50 MHz so far. You don't have to start again:
+Now and then LibreLane stops with `detailed placement checks failed`, because a few cells in a crowded spot found no place. Of the clocks and sizes in the table below, only 1024 points in natural order at 50 MHz did so. You don't have to start again:
 
 ```
 python3 -m gf180fft.nudge build/fft64/runs/local
